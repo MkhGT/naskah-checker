@@ -28,6 +28,7 @@ class CriterionResult:
     module: str
     default_severity: str = "warning"
     group: str = ""                # kelompok kriteria, mis. "A. Pengaturan dokumen"
+    check: str = ""                # nama pemeriksa pada rules.json (dipakai M6 untuk menentukan letak komentar)
     status: str = "pass"           # pass | warn | fail | skip
     findings: List[Finding] = field(default_factory=list)
     note: str = ""                 # ringkasan hasil (mis. "12 halaman")

@@ -13,7 +13,7 @@ def run(pd, crit, options=None):
     """Kembalikan CriterionResult kriteria 14 (M5 menambahkan temuan Crossref kemudian)."""
     prm = crit["params"]
     res = CriterionResult(crit["id"], crit["kode"], crit["nama"], "M4", crit["severity"],
-                          group=crit.get("kelompok", ""))
+                          group=crit.get("kelompok", ""), check=crit["check"])
     refs = pd.references
     head = next((h for h in pd.headings if h.section == "referensi" and h.level == 1), None)
     head_idx = head.idx if head else None

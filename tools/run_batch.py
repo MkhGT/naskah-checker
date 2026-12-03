@@ -12,17 +12,17 @@ Pemakaian:
     python tools/run_batch.py folder_bebas --pola "*.docx" # tanpa manifest: hanya hasil per berkas (tanpa metrik)
 
 Crossref (bawaan --crossref auto):
-    HIDUP hanya untuk berkas yang menguji kriteria sitasi & daftar pustaka (K18), yaitu varian yang memuat cacat K18
-    menurut manifest (K18a-e, R01, dan varian majemuk/EA/EB yang memuat K18). Semua berkas lain (V00, K01-K17, netral)
-    dijalankan dengan Crossref MATI. Tanpa manifest: berkas bernama *-K18x / *-R01 yang dihidupkan.
+    HIDUP hanya untuk berkas yang menguji kriteria sitasi & daftar pustaka (K17), yaitu varian yang memuat cacat K17
+    menurut manifest (K17a-e, R01, dan varian majemuk/EA/EB yang memuat K17). Semua berkas lain (V00, K01-K16, netral)
+    dijalankan dengan Crossref MATI. Tanpa manifest: berkas bernama *-K17x / *-R01 yang dihidupkan.
     Atur surel sopan santun Crossref dengan variabel lingkungan CROSSREF_MAILTO.
 
 Keluaran (folder --out, bawaan <folder>/hasil_evaluasi):
-    hasil_per_berkas.csv        status 18 kriteria per berkas + jumlah temuan + durasi + apakah Crossref dipakai
+    hasil_per_berkas.csv        status 17 kriteria per berkas + jumlah temuan + durasi + apakah Crossref dipakai
     evaluasi_per_kriteria.csv   TP/FN/FP/TN, recall, spesifisitas, presisi, F1, akurasi, ketepatan lokasi (per kriteria + total mikro + rata-rata makro)
-    evaluasi_per_cacat.csv      tingkat keterbacaan per jenis cacat (K02a, K06b, ...)
+    evaluasi_per_cacat.csv      tingkat keterbacaan per jenis cacat (K02a, K08b, ...)
     evaluasi_per_basis.csv      metrik per naskah basis (T01 ... T05) dan alarm palsu pada kontrol V00
-    evaluasi_netral.csv         varian netral (N14a/b): apakah sistem memberi alarm palsu
+    evaluasi_netral.csv         varian netral (N13a/b/c, N15a): apakah sistem memberi alarm palsu
     evaluasi_crossref.csv       varian R01: kecocokan status Crossref terhadap label cacat (hanya bila Crossref hidup)
     evaluasi_waktu.csv          statistik waktu eksekusi per tahap (rata-rata, SD, median, min, maks, P95): rule-based (M2+M3+M4),
                                 Crossref (M5; juga per referensi), anotasi komentar (M6), total; dipisah Crossref mati/hidup
@@ -37,7 +37,7 @@ Catatan waktu: tiap berkas dicatat waktu per tahap dari pipeline (laporan.json -
     Waktu Crossref bergantung jaringan: laporkan median dan P95, ulangi pada jam berbeda. Gunakan --workers 1 untuk pengukuran
     waktu yang bersih (proses paralel saling berebut CPU/jaringan).
 
-Definisi metrik (per kriteria k, status dihitung dari temuan NON-Crossref agar K18 tidak bercampur hasil jaringan):
+Definisi metrik (per kriteria k, status dihitung dari temuan NON-Crossref agar K17 tidak bercampur hasil jaringan):
     terbaca (TP)  : k disisipi cacat dan status k = warn/fail          tak terbaca (FN): k disisipi cacat, status k = pass/skip
     alarm palsu (FP): k TIDAK disisipi cacat (dan bukan efek turunan yang dinyatakan operator), status k berbeda dari kontrol V00
                       basisnya; pada V00 sendiri: status k bukan pass.     TN: kebalikan FP.
@@ -62,7 +62,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 
-CRIT = list(range(1, 19))
+CRIT = list(range(1, 18))
 TAG_RE = re.compile(r"^(?P<prefix>.+)-(?P<tag>V00|K\d{2}[a-z]|M\d{2}|R\d{2}|E[AB]|N\d{2}[a-z])$", re.I)
 XREF_EXPECTED = {"R01a": {"doi_tidak_terdaftar"}, "R01b": {"tidak_cocok"}, "R01c": {"tidak_ditemukan"}}
 XREF_UNDECIDED = {"error", "tidak_terverifikasi"}
@@ -148,8 +148,8 @@ def wants_crossref(meta, mode):
     if mode == "off":
         return False
     if meta["defects"] is not None and meta["type"] != "benign":
-        return any(d["criterion"] == 18 for d in meta["defects"])
-    return meta["type"] == "ref" or meta["tag"].upper().startswith("K18")
+        return any(d["criterion"] == 17 for d in meta["defects"])
+    return meta["type"] == "ref" or meta["tag"].upper().startswith("K17")
 
 
 # ============================================================================ menjalankan sistem
@@ -328,7 +328,7 @@ def evaluate(res, meta, catalog):
                   catalog.get(v["code"], {}).get("kind", ""), v["n"], v["ok"], ratio(v["ok"], v["n"]), v["ns"], v["oks"],
                   ratio(v["oks"], v["ns"])] for v in sorted(by_code.values(), key=lambda x: (x["criterion"], x["code"]))]
     base_rows = [[b["base"], b["variants"], b["injected"], b["detected"], ratio(b["detected"], b["injected"]), b["FP"], b["TN"],
-                  ratio(b["TN"], b["TN"] + b["FP"]), b["control_nonpass"] or "0 (18/18 sesuai)"] for b in
+                  ratio(b["TN"], b["TN"] + b["FP"]), b["control_nonpass"] or f"0 ({len(CRIT)}/{len(CRIT)} sesuai)"] for b in
                  sorted(by_base.values(), key=lambda x: x["base"])]
 
     # ---- Crossref (varian R01)
@@ -380,9 +380,9 @@ def main(argv=None):
     ap.add_argument("--manifest", help="manifest.json (bawaan: <folder>/manifest.json bila ada)")
     ap.add_argument("--pola", default="*.docx", help="pola berkas dalam folder (bawaan *.docx)")
     ap.add_argument("--jenis", default="orisinal", choices=["orisinal", "review"],
-                    help="jenis artikel untuk batas halaman K04 (berlaku untuk semua berkas)")
+                    help="jenis artikel untuk batas halaman K01 (berlaku untuk semua berkas)")
     ap.add_argument("--crossref", default="auto", choices=["auto", "on", "off"],
-                    help="auto = hidup hanya untuk berkas penguji K18 (bawaan); on/off = paksa semua")
+                    help="auto = hidup hanya untuk berkas penguji K17 (bawaan); on/off = paksa semua")
     ap.add_argument("--rules", help="rules.json alternatif")
     ap.add_argument("--workers", type=int, default=1, help="jumlah proses paralel (bawaan 1)")
     ap.add_argument("--lanjutkan", action="store_true", help="pakai laporan yang sudah ada di <out>/laporan, jangan dijalankan ulang")

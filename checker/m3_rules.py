@@ -8,6 +8,7 @@ import math
 import re
 from pathlib import Path
 
+from .m3_layout import check_hf_region
 from .models import CriterionResult
 
 DEFAULT_RULES = Path(__file__).resolve().parent.parent / "data" / "rules.json"
@@ -25,7 +26,8 @@ def load_rules(path=None):
 
 
 def _close(a, b, tol):
-    return a is not None and abs(a - b) <= tol
+    # + 1e-9: abs(2.6 - 2.5) = 0.10000000000000009 di floating point, padahal toleransinya 0.1
+    return a is not None and abs(a - b) <= tol + 1e-9
 
 
 def _words(text):
@@ -33,6 +35,15 @@ def _words(text):
 
 
 # Pemeriksa per kriteria. Signature: fn(parsed, params, res, options)
+def _section_anchor(pd, section_index):
+    """Paragraf bertulisan pertama pada section tertentu: tempat komentar untuk pengaturan halaman section itu."""
+    return next((para.idx for para in pd.paras if para.section_index == section_index and para.text), None)
+
+
+def _last_text_anchor(pd):
+    return next((para.idx for para in reversed(pd.paras) if para.text), None)
+
+
 def _sec_label(secs, i):
     return f"Section {i + 1}: " if len(secs) > 1 else ""
 
@@ -41,13 +52,15 @@ def check_paper_size(pd, prm, res, opt):
     secs = pd.page["sections_info"]
     res.note = secs[0]["paper"] if len({x["paper"] for x in secs}) == 1 else \
         "; ".join(f"section {i + 1} {x['paper']}" for i, x in enumerate(secs))
-    bad = [f"{_sec_label(secs, i)}ukuran kertas {x['paper']}" for i, x in enumerate(secs) if x["paper"] != prm["paper"]]
+    wrong = [index for index, section in enumerate(secs) if section["paper"] != prm["paper"]]
+    bad = [f"{_sec_label(secs, index)}ukuran kertas {secs[index]['paper']}" for index in wrong]
     if bad:
-        res.add("; ".join(bad) + f"; seharusnya {prm['paper']}.", suggestion="Layout > Size > A4 (semua section).")
+        res.add("; ".join(bad) + f"; seharusnya {prm['paper']}.", para=_section_anchor(pd, wrong[0]),
+                suggestion="Layout > Size > A4 (semua section).")
 
 
 def check_margins(pd, prm, res, opt):
-    secs, tol, bad = pd.page["sections_info"], prm["tolerance_cm"], []
+    secs, tol, bad, wrong = pd.page["sections_info"], prm["tolerance_cm"], [], []
     for i, p in enumerate(secs):
         sides = []
         for side, label in (("top", "atas"), ("bottom", "bawah"), ("left", "kiri"), ("right", "kanan")):
@@ -56,10 +69,12 @@ def check_margins(pd, prm, res, opt):
                 sides.append(f"{label} {p[side + '_cm']} cm (seharusnya {want} cm)")
         if sides:
             bad.append(_sec_label(secs, i) + ", ".join(sides))
+            wrong.append(i)
     p0 = secs[0]
     res.note = f"atas {p0['top_cm']}, bawah {p0['bottom_cm']}, kiri {p0['left_cm']}, kanan {p0['right_cm']} cm"
     if bad:
-        res.add("Margin tidak sesuai: " + "; ".join(bad) + ".", suggestion="Layout > Margins > Custom Margins (semua section).")
+        res.add("Margin tidak sesuai: " + "; ".join(bad) + ".", para=_section_anchor(pd, wrong[0]),
+                suggestion="Layout > Margins > Custom Margins (semua section).")
 
 
 def check_columns(pd, prm, res, opt):
@@ -90,7 +105,7 @@ def check_columns(pd, prm, res, opt):
                 suggestion=f"Atur bagian isi menjadi {want_b} kolom (Layout > Columns) setelah Continuous Section Break.")
 
 
-def check_body_font(pd, prm, res, opt):
+def _part_font(pd, prm, res, opt):
     bad_font, bad_size, bad_ls = [], [], []
     body = [p for p in pd.paras if p.role in ("body", "list") and p.words >= 3]
     for p in body:
@@ -101,9 +116,8 @@ def check_body_font(pd, prm, res, opt):
         want = prm["line_spacing"]
         if isinstance(p.line_spacing, str):
             bad_ls.append((p.idx, f"Spasi baris tetap {p.line_spacing}; seharusnya kelipatan {want}."))
-        elif abs(p.line_spacing - want) > prm["line_spacing_tolerance"]:
+        elif abs(p.line_spacing - want) > prm["line_spacing_tolerance"] + 1e-9:
             bad_ls.append((p.idx, f"Spasi baris {p.line_spacing}; seharusnya {want}."))
-    res.note = f"{len(body)} paragraf isi diperiksa"
     res.add_many(bad_font, "{n} paragraf lain juga memakai jenis huruf yang salah.",
                  suggestion=f"Gunakan {prm['font']} pada seluruh isi naskah.")
     res.add_many(bad_size, "{n} paragraf lain juga berukuran huruf salah.",
@@ -213,9 +227,39 @@ def _check_corresponding_lines(c, res):
                 suggestion=hint, severity="warning")
 
 
+ARTICLE_ANCHOR_CELL = {"table": (0, 0), "abstract": (0, 1), "keywords": (2, 0), "corresponding": (3, 0)}
+
+
+def _article_anchor(pd, part):
+    """Paragraf tempat komentar untuk bagian tabel informasi artikel yang hilang atau salah bentuk.
+    Bila tabelnya ada: paragraf pertama pada sel yang bersangkutan. Bila tidak: paragraf terakhir afiliasi
+    (tempat tabel seharusnya berada)."""
+    model = pd.article_table
+    if model is not None:
+        row, col = ARTICLE_ANCHOR_CELL[part]
+        cell = next((item for item in model["cells"] if item["row"] == row and item["col"] == col), None)
+        if cell is not None and cell["idxs"]:
+            return cell["idxs"][0]
+        for item in model["cells"]:
+            if item["idxs"]:
+                return item["idxs"][0]
+    if pd.affiliations:
+        return pd.affiliations[-1].idx
+    if pd.authors is not None:
+        return pd.authors.idx
+    return pd.title.idx if pd.title else None
+
+
 def check_abstract(pd, prm, res, opt):
     if not pd.abstract_text:
-        res.add("Abstrak tidak ditemukan.", suggestion="Tambahkan abstrak (100-250 kata) tepat setelah judul/penulis.")
+        if pd.abstract_label_found:
+            res.add("Bagian Abstrak ada, tetapi isinya kosong atau tidak terbaca sebagai abstrak "
+                    "(mis. langsung berisi data penulis).",
+                    para=pd.abstract_label_idx if pd.abstract_label_idx is not None else _article_anchor(pd, "abstract"),
+                    suggestion="Tulis abstrak (100-250 kata) di bagian Abstrak; data penulis tidak termasuk abstrak.")
+        else:
+            res.add("Abstrak tidak ditemukan.", para=_article_anchor(pd, "abstract"),
+                    suggestion="Tambahkan abstrak (100-250 kata) tepat setelah judul/penulis.")
         return
     n = len(pd.abstract_text.split())
     res.note = f"{n} kata"
@@ -233,10 +277,34 @@ def check_abstract(pd, prm, res, opt):
         _check_format(pd, pd.abstract_idxs or [pd.abstract_idx], prm["format"], res, "Isi abstrak")
 
 
+def _plural_hint(keyword, exceptions=()):
+    """Alasan sebuah kata kunci dianggap jamak, atau None. Dikenali: kata ulang (data-data), awalan 'para',
+    dan bentuk jamak bahasa Inggris (networks) yang bentuk tunggalnya juga ada di leksikon."""
+    words = _words(keyword)
+    for word in words:
+        if re.fullmatch(r"([^\W\d_]{2,})-\1", word):
+            return f"kata ulang '{word}'"
+    if words and words[0] == "para":
+        return "diawali 'para'"
+    if not words:
+        return None
+    from . import langid
+    known = set().union(*langid.lexicon())
+    last = words[-1]
+    if last in exceptions:                             # kata yang memang berakhiran s (bayes, means, series, ...)
+        return None
+    if len(last) > 3 and last.endswith("s") and not last.endswith(("ss", "us", "is", "ics")) and last in known:
+        stems = [last[:-1]] + ([last[:-2]] if last.endswith("es") else []) + ([last[:-3] + "y"] if last.endswith("ies") else [])
+        if any(stem in known for stem in stems):
+            return f"kemungkinan jamak '{last}'"
+    return None
+
+
 def check_keywords(pd, prm, res, opt):
     kws = pd.keywords
     if not kws:
-        res.add("Kata kunci tidak ditemukan.", suggestion="Cantumkan 3-5 kata kunci setelah abstrak.")
+        res.add("Kata kunci tidak ditemukan.", para=_article_anchor(pd, "keywords"),
+                suggestion="Cantumkan 3-5 kata kunci setelah abstrak.")
         return
     res.note = f"{len(kws)} kata kunci"
     if prm.get("require_in_table"):
@@ -251,6 +319,11 @@ def check_keywords(pd, prm, res, opt):
         if set(_words(k)) & set(prm["forbidden_words"]):
             res.add(f"Kata kunci '{k}' memuat kata penghubung; hindari 'dan'/'dari'.",
                     para=pd.keywords_idx, severity="warning")
+        alasan = _plural_hint(k, [word.lower() for word in prm.get("plural_exceptions", [])]) if prm.get("forbid_plural") else None
+        if alasan:
+            res.add(f"Kata kunci '{k}' tampak berbentuk jamak ({alasan}); gunakan bentuk tunggal.",
+                    para=pd.keywords_idx, severity="warning",
+                    suggestion="Tulis kata kunci dalam bentuk tunggal; deteksi bersifat otomatis, abaikan bila keliru.")
     if prm.get("format"):
         _check_format(pd, pd.keywords_idxs or [pd.keywords_idx], prm["format"], res, "Kata kunci")
 
@@ -260,16 +333,33 @@ def check_structure(pd, prm, res, opt):
     keys = [(h, _key(h)) for h in found]
     present = [k for _, k in keys if k]
     res.note = f"{len(found)} bagian level-1"
+    heading_of = {}
+    for heading, key in keys:
+        if key and key not in heading_of:
+            heading_of[key] = heading
     for req in prm["required"]:
         if req not in present:
+            # komentar dipasang pada bagian wajib berikutnya yang ada (tempat bagian ini seharusnya disisipkan)
+            later = [heading_of[key] for key in prm["required"][prm["required"].index(req) + 1:] if key in heading_of]
+            anchor = later[0] if later else None
+            where = f" Sisipkan sebelum bagian '{anchor.text}'." if anchor else ""
             res.add(f"Bagian wajib '{SECTION_LABEL[req]}' tidak ditemukan.",
-                    suggestion="Tambahkan bagian dengan judul standar dan style Heading 1.")
+                    para=anchor.idx if anchor else _last_text_anchor(pd),
+                    suggestion="Tambahkan bagian dengan judul standar dan style Heading 1." + where)
     if prm["enforce_order"]:
         order = [k for k in prm["required"] if k in present]
         seq = list(dict.fromkeys(k for k in present if k in prm["required"]))      # tanpa duplikat
         if seq != order:
+            highest, first_wrong = -1, None
+            for heading, key in keys:                    # bagian pertama yang muncul lebih awal dari yang seharusnya
+                if key in prm["required"]:
+                    position = prm["required"].index(key)
+                    if position < highest and first_wrong is None:
+                        first_wrong = heading
+                    highest = max(highest, position)
             res.add("Urutan bagian tidak sesuai: seharusnya " +
                     " > ".join(SECTION_LABEL[k] for k in prm["required"]) + ".",
+                    para=first_wrong.idx if first_wrong else None,
                     suggestion="Susun ulang bagian naskah.")
     allowed = set(prm["required"]) | set(prm.get("optional", []))
     imrad = "Pendahuluan, Metode, Hasil dan Pembahasan, Kesimpulan, Referensi"
@@ -341,7 +431,8 @@ def check_intro_paragraphs(pd, prm, res, opt):
     res.note = f"{n} paragraf"
     head = next((h for h in pd.headings if _key(h) == "pendahuluan"), None)
     if head is None:
-        res.add("Bagian Pendahuluan tidak ditemukan.", suggestion="Tambahkan bagian Pendahuluan.")
+        res.add("Bagian Pendahuluan tidak ditemukan.", para=pd.headings[0].idx if pd.headings else None,
+                suggestion="Tambahkan bagian Pendahuluan.")
         return
     if n < prm["min"]:
         res.add(f"Pendahuluan hanya {n} paragraf; minimal {prm['min']} (latar belakang, state of the art, gap & tujuan).",
@@ -426,7 +517,8 @@ def check_captions(pd, prm, res, opt):
     for kind in ("gambar", "tabel"):
         nums = [c["number"] for c in pd.captions if c["kind"] == kind]
         if nums and nums != list(range(1, len(nums) + 1)):
-            items.append((None, f"Penomoran {kind} tidak berurutan dari 1: {nums}."))
+            first_caption = next(cap["idx"] for cap in pd.captions if cap["kind"] == kind)
+            items.append((first_caption, f"Penomoran {kind} tidak berurutan dari 1: {nums}."))
     res.note = f"{len(pd.figures)} gambar, {len([t for t in pd.tables if not t['front']])} tabel"
     seen = set()
     uniq = [i for i in items if not (i in seen or seen.add(i))]
@@ -448,22 +540,22 @@ def check_figure_citations(pd, prm, res, opt):
 
 
 def _check_blank_space(pd, cfg, res):
-    """Spasi/baris kosong yang tidak perlu pada paragraf isi."""
-    dbl,  empty = [], []
-    for p in pd.paras:
-        if p.role not in ("body", "list") or not p.text:
-            continue
-        t = p.raw_text or p.text
-        if cfg.get("double_space") and re.search(r"(?<=\S) {2,}(?=\S)", t):
-            dbl.append((p.idx, "Terdapat spasi ganda di dalam paragraf."))
+    """Spasi ganda di dalam paragraf dan baris kosong (Enter) di antara paragraf."""
+    dbl, empty = [], []
+    if cfg.get("double_space"):
+        for p in pd.paras:
+            t = p.raw_text or p.text
+            m = re.search(r"(?<=\S) {2,}(?=\S)", t) if p.role in ("body", "list") and p.text else None
+            if m:
+                konteks = t[max(0, m.start() - 20):m.start()] + "[spasi ganda]" + t[m.end():m.end() + 20]
+                dbl.append((p.idx, f"Terdapat spasi ganda: \u2018...{konteks}...\u2019"))
     if cfg.get("empty_paragraphs"):
         paras = pd.paras
         i = 0
         while i < len(paras):
             p = paras[i]
-            ok = (p.table_index is None and not p.text and not p.has_drawing and not p.has_break
-                  and p.section is not None and p.role != "heading")
-            if not ok:
+            if not (p.table_index is None and not p.text and not p.has_drawing and not p.has_break
+                    and p.section is not None and p.role != "heading"):
                 i += 1
                 continue
             j = i
@@ -474,17 +566,20 @@ def _check_blank_space(pd, cfg, res):
             nxt = paras[j + 1] if j + 1 < len(paras) else None
             akhir_section = nxt is not None and nxt.section_index > paras[j].section_index
             setelah_tabel = prev is not None and prev.table_index is not None
-            if not akhir_section and not setelah_tabel and nxt is not None:
+            if prev is not None and not akhir_section and not setelah_tabel and nxt is not None:
                 n = j - i + 1
-                empty.append((p.idx, f"Terdapat {n} baris kosong; atur jarak dengan Spacing Before/After pada "
-                                     "Paragraph, bukan dengan menekan Enter."))
+                # komentar dipasang di paragraf sebelum baris kosong, karena paragraf kosong tidak punya teks
+                empty.append((prev.idx, f"Ada {n} baris kosong (Enter) setelah paragraf ini; atur jarak antarparagraf "
+                                        "lewat Spacing Before/After pada Paragraph."))
             i = j + 1
-    res.add_many(dbl, "{n} paragraf lain juga memuat spasi ganda.", suggestion="Hapus spasi berlebih (Ctrl+H: dua spasi diganti satu).")
-    res.add_many(empty, "{n} baris kosong lain tidak ditampilkan.", suggestion="Hapus baris kosong; atur Spacing After pada paragraf.")
+    res.add_many(dbl, "{n} paragraf lain juga memuat spasi ganda.",
+                 suggestion="Hapus spasi berlebih (Ctrl+H: dua spasi diganti satu).")
+    res.add_many(empty, "{n} baris kosong lain tidak ditampilkan.",
+                 suggestion="Hapus baris kosong, lalu atur Spacing After pada paragraf.")
     return len(dbl) + len(empty)
 
 
-def check_body_paragraph(pd, prm, res, opt):
+def _part_paragraph(pd, prm, res, opt):
     bad_ind, bad_al = [], []
     body = [p for p in pd.paras if p.role == "body" and p.words >= prm["min_words"]]
     for p in body:
@@ -502,42 +597,6 @@ def check_body_paragraph(pd, prm, res, opt):
         res.note += f"; {n} temuan spasi kosong"
 
 
-def _sentences(text):
-    return [s for s in re.split(r"(?<=[.!?])\s+", text) if len(s.split()) >= 5]
-
-
-def check_conclusion(pd, prm, res, opt):
-    paras = pd.section_paras("kesimpulan")
-    head = next((h for h in pd.headings if _key(h) == "kesimpulan"), None)
-    if not paras:
-        res.status = "skip" if head is None else res.status
-        if head is not None:
-            res.add("Bagian Kesimpulan kosong.", para=head.idx)
-        return
-    concl = " ".join(p.text for p in paras)
-    if prm["require_suggestion"] and not re.search(
-            r"\b(saran|rekomendasi|penelitian (?:selanjutnya|lanjutan|mendatang|berikutnya)|future work)\b", concl, re.I):
-        res.add("Kesimpulan belum memuat saran untuk penelitian selanjutnya.", para=head.idx if head else None,
-                suggestion="Tambahkan saran/prospek penelitian lanjutan.")
-    if not pd.abstract_text:
-        return
-    abs_s = [set(_words(s)) for s in _sentences(pd.abstract_text)]
-    for p in paras:
-        for s in _sentences(p.text):
-            ws = set(_words(s))
-            if any(a and len(ws & a) / len(ws | a) >= prm["sentence_similarity"] for a in abs_s):
-                res.add("Kalimat kesimpulan hampir identik dengan kalimat pada abstrak.", para=p.idx,
-                        suggestion="Tulis ulang; kesimpulan tidak boleh mengulang abstrak.")
-                break
-    g = lambda ws: {tuple(ws[i:i + 4]) for i in range(len(ws) - 3)}
-    c4, a4 = g(_words(concl)), g(_words(pd.abstract_text))
-    ratio = len(c4 & a4) / len(c4) if c4 else 0
-    res.note = f"kemiripan frasa dengan abstrak {ratio:.0%}"
-    if ratio >= prm["overlap_ratio"] and not any("identik" in f.message for f in res.findings):
-        res.add(f"{ratio:.0%} frasa kesimpulan sama dengan abstrak.", para=paras[0].idx,
-                suggestion="Parafrase dan fokus pada temuan, kontribusi, implikasi, serta keterbatasan.")
-
-
 def check_page_count(pd, prm, res, opt):
     kind = opt.get("jenis", "orisinal")
     limit = prm["max_pages"].get(kind, prm["max_pages"]["orisinal"])
@@ -549,19 +608,20 @@ def check_page_count(pd, prm, res, opt):
     if pages > limit:
         res.add(f"Naskah sekitar {pages} halaman ({how}); batas {limit} halaman untuk artikel "
                 f"{'penelitian orisinal' if kind == 'orisinal' else 'review/survei'}.",
+                para=_last_text_anchor(pd),
                 suggestion="Padatkan naskah. Buka dan simpan ulang di Word agar jumlah halaman akurat.")
     elif not pd.pages_meta:
         res.add("Jumlah halaman hanya estimasi (metadata tidak tersedia).", severity="info", comment=False)
 
 
 def check_authors(pd, prm, res, opt):
-    """K07: baris penulis, afiliasi (ukuran, perataan, penanda angka), penulis korespondensi."""
+    """Baris penulis dan afiliasi: ukuran, perataan, spasi, dan kecocokan penanda angka."""
     tol = prm["size_tolerance"]
     a = pd.authors
     n_aff = pd.affiliation_count
     res.note = f"{len(pd.author_names)} penulis, {n_aff} afiliasi"
     if a is None:
-        res.add("Baris nama penulis tidak ditemukan di bawah judul.",
+        res.add("Baris nama penulis tidak ditemukan di bawah judul.", para=pd.title.idx if pd.title else None,
                 suggestion="Tulis nama penulis (rata tengah, 10 pt) tepat di bawah judul.")
     else:
         if (a.font or "").lower() != prm["font"].lower():
@@ -605,38 +665,9 @@ def check_authors(pd, prm, res, opt):
             res.add(f"Afiliasi bernomor {m} tidak dipakai oleh satu pun penulis.", para=pd.affiliations[0].idx,
                     severity="warning")
 
-    # penulis korespondensi
-    c = pd.corresponding
-    if prm["require_corresponding"]:
-        if c is None:
-            res.add("Penulis korespondensi tidak dicantumkan.",
-                    suggestion="Isi kolom 'Penulis Korespondensi' (nama, afiliasi, email).")
-        elif not c["email"]:
-            res.add("Penulis korespondensi belum mencantumkan alamat email.", para=c["idx"],
-                    suggestion="Tambahkan 'Email: nama@institusi.ac.id'.")
-
-    if c is not None and prm.get("corresponding_lines"):
-        _check_corresponding_lines(c, res)
-
-    # letak di tabel identitas
-    _identity_in_table(pd, res, prm.get("identity_in_table", []))
-    if prm.get("require_article_info") and not pd.identity.get("informasi"):
-        res.add("Blok 'Informasi Artikel' (riwayat artikel) tidak ditemukan.", severity="warning",
-                suggestion="Pertahankan kotak 'Informasi Artikel' dari template; kolom tanggal diisi editor.")
-    if prm.get("identity_single_table"):
-        found = [e for k in ("informasi", "abstrak", "kata_kunci", "korespondensi") for e in pd.identity.get(k, [])
-                 if e["table_index"] is not None]
-        if found:
-            ref = found[0]["table_index"]
-            for e in [e for e in found if e["table_index"] != ref][:3]:
-                res.add(f"{e['label']} berada di tabel yang berbeda dari elemen identitas lain; template memakai satu "
-                        "tabel identitas.", para=e["idx"], severity="warning", suggestion=IDENTITY_TABLE_HINT)
-
     # sisa teks bawaan template
     blob = [(a.idx, a.text)] if a else []
     blob += [(f.idx, f.text) for f in pd.affiliations]
-    if c:
-        blob.append((c["idx"], c["text"]))
     for idx, text in blob:
         hits = [ph for ph in prm["placeholders"] if ph.lower() in text.lower()]
         if hits:
@@ -644,58 +675,178 @@ def check_authors(pd, prm, res, opt):
                     suggestion="Ganti dengan data penulis yang sebenarnya.")
 
 
-def _flat(text):
+def _part_corresponding(pd, prm, res, opt):
+    """Penulis korespondensi: ada, memuat email, ditulis per baris, dan berada di tabel informasi artikel."""
+    corresponding = pd.corresponding
+    if prm["require"]:
+        if corresponding is None:
+            res.add("Penulis korespondensi tidak dicantumkan.", para=_article_anchor(pd, "corresponding"),
+                    suggestion="Isi baris 'Penulis Korespondensi' (nama, afiliasi, email) pada tabel informasi artikel.")
+        elif not corresponding["email"]:
+            res.add("Penulis korespondensi belum mencantumkan alamat email.", para=corresponding["idx"],
+                    suggestion="Tambahkan 'Email: nama@institusi.ac.id'.")
+    if corresponding is not None and prm.get("lines"):
+        _check_corresponding_lines(corresponding, res)
+    _identity_in_table(pd, res, prm.get("identity_in_table", []))
+    if prm.get("require_article_info") and not pd.identity.get("informasi"):
+        res.add("Blok 'Informasi Artikel' (riwayat artikel) tidak ditemukan.", severity="warning",
+                para=_article_anchor(pd, "table"),
+                suggestion="Pertahankan kotak 'Informasi Artikel' dari template; kolom tanggal diisi editor.")
+    if prm.get("identity_single_table") and pd.article_table is not None:
+        ref = pd.article_table["index"]
+        found = [entry for identity_key in ("informasi", "abstrak", "kata_kunci", "korespondensi") for entry in pd.identity.get(identity_key, [])
+                 if entry["table_index"] is not None and entry["table_index"] != ref]
+        for entry in found[:3]:
+            res.add(f"{entry['label']} berada di tabel yang berbeda dari tabel informasi artikel; template memakai satu "
+                    "tabel identitas.", para=entry["idx"], severity="warning", suggestion=IDENTITY_TABLE_HINT)
+    blob = [(corresponding["idx"], corresponding["text"])] if corresponding else []
+    for idx, text in blob:
+        hits = [ph for ph in prm.get("placeholders", []) if ph.lower() in text.lower()]
+        if hits:
+            res.add("Masih memuat teks bawaan template: " + ", ".join(f"'{hit_text}'" for hit_text in hits) + ".", para=idx,
+                    suggestion="Ganti dengan data penulis korespondensi yang sebenarnya.")
+    res.note = "ada" if corresponding else "tidak ada"
+
+
+def _find_cell(model, row, col):
+    return next((item for item in model["cells"] if item["row"] == row and item["col"] == col), None)
+
+
+def _check_article_shape(pd, model, prm, res):
+    """Bentuk tabel informasi artikel: 4 baris value 2 kolom, lebar, border penuh, sel yang digabung, label."""
+    spec, label = prm["table"], "Tabel informasi artikel"
+    tol = spec.get("width_tolerance_in", 0.02)
+    hint = "Gunakan kotak informasi artikel bawaan template (salin tabelnya), lalu isi ulang."
+    table_anchor = _article_anchor(pd, "table")
+
+    def inch(value):
+        return f"{value:.2f}".replace(".", ",") + '"'
+
+    if model["rows"] != spec["rows"] or model["cols"] != spec["cols"]:
+        res.add(f"{label}: {model['rows']} baris value {model['cols']} kolom; seharusnya {spec['rows']} baris value "
+                f"{spec['cols']} kolom.", para=table_anchor, suggestion=hint)
+        return
+    for number, (have, want) in enumerate(zip(model["col_in"], spec["col_in"]), 1):
+        if not _close(have, want, tol):
+            res.add(f"{label}: lebar kolom {number} {inch(have)}; seharusnya {inch(want)}.",
+                    para=table_anchor, suggestion=hint)
+    if spec.get("full_borders") and not model["full_borders"]:
+        names = {"top": "atas", "bottom": "bawah", "left": "kiri", "right": "kanan"}
+        edges = sorted({names[miss["edge"]] for miss in model["missing_borders"]})
+        res.add(f"{label}: border tidak penuh (sisi {', '.join(edges)} tidak bergaris); seharusnya All Borders.",
+                para=table_anchor, suggestion="Table Design > Borders > All Borders.")
+
+    right = _find_cell(model, 1, 1)                 # abstrak: kolom kanan baris 2-3 digabung
+    if right is None or right["vmerge"] != "restart" or right["rowspan"] != 2:
+        res.add(f"{label}: kolom kanan baris 2-3 harus digabung (merge) menjadi satu sel untuk isi abstrak.",
+                para=_article_anchor(pd, "abstract"), suggestion="Blok sel kanan baris 2 dan 3, klik kanan > Merge Cells.")
+    last = _find_cell(model, spec["rows"] - 1, 0)   # penulis korespondensi: baris 4 digabung 2 kolom
+    if last is None or last["span"] != spec["cols"]:
+        res.add(f"{label}: baris 4 harus digabung ({spec['cols']} kolom menjadi satu sel) untuk 'Penulis Korespondensi'.",
+                para=_article_anchor(pd, "corresponding"), suggestion="Blok kedua sel pada baris 4, klik kanan > Merge Cells.")
+
+    def lead(cell, expected):
+        return cell is not None and _flat_text(expected) == _flat_text(cell["text"])[:len(_flat_text(expected))]
+
+    def bold_of(cell):
+        paras = [pd.para(index) for index in cell["idxs"] if pd.para(index) is not None and pd.para(index).text]
+        return bool(paras) and all(para.bold for para in paras)
+
+    row1 = spec["row1"]
+    for col, key in ((0, "left"), (1, "right")):
+        cell = _find_cell(model, 0, col)
+        if not lead(cell, row1[key]):
+            res.add(f"{label}: baris 1 kolom {col + 1} harus berisi '{row1[key]}'.", suggestion=hint,
+                    para=cell["idxs"][0] if cell and cell["idxs"] else None)
+        elif row1.get("bold") and not bold_of(cell):
+            res.add(f"{label}: tulisan '{row1[key]}' pada baris 1 harus tebal (bold).", severity="warning",
+                    para=cell["idxs"][0], suggestion="Blok tulisan, tekan Ctrl+B.")
+    for row_text, label_text in spec["left_labels"].items():
+        cell = _find_cell(model, int(row_text) - 1, 0)
+        if not lead(cell, label_text):
+            res.add(f"{label}: baris {row_text} kolom 1 harus diawali '{label_text}'.", suggestion=hint,
+                    para=cell["idxs"][0] if cell and cell["idxs"] else None)
+    riwayat = _find_cell(model, 1, 0)
+    if riwayat is not None and spec.get("left_alignment"):
+        wrong = [index for index in riwayat["idxs"] if pd.para(index).text and pd.para(index).alignment != spec["left_alignment"]]
+        if wrong:
+            res.add(f"{label}: isi baris 2 kolom 1 (Riwayat Artikel) harus rata kiri.", para=wrong[0],
+                    severity="warning", suggestion="Ctrl+L.")
+    last_text = _flat_text(last["text"]) if last is not None else ""
+    if last is not None and not last_text.startswith(_flat_text(spec["last_row_label"])):
+        res.add(f"{label}: baris 4 harus diawali '{spec['last_row_label']}'.", suggestion=hint,
+                para=last["idxs"][0] if last["idxs"] else None)
+
+    # font, ukuran, dan spasi baris seluruh isi tabel
+    bad_font, bad_size, bad_line = [], [], []
+    for cell in model["cells"]:
+        for idx in cell["idxs"]:
+            para = pd.para(idx)
+            if para is None or not para.text:
+                continue
+            if (para.font or "").lower() != spec["font"].lower():
+                bad_font.append((idx, f"Font '{para.font or 'tidak terdeteksi (font tema)'}' di tabel informasi artikel; seharusnya {spec['font']}."))
+            if not _close(para.size_pt, spec["size_pt"], spec["size_tolerance"]):
+                bad_size.append((idx, f"Ukuran huruf {para.size_pt} pt di tabel informasi artikel; seharusnya {spec['size_pt']} pt."))
+            want = spec["line_spacing"]
+            if isinstance(para.line_spacing, str):
+                bad_line.append((idx, f"Spasi baris tetap {para.line_spacing} di tabel informasi artikel; seharusnya kelipatan {want}."))
+            elif abs(para.line_spacing - want) > spec["line_spacing_tolerance"] + 1e-9:
+                bad_line.append((idx, f"Spasi baris {para.line_spacing} di tabel informasi artikel; seharusnya {want}."))
+    res.add_many(bad_font, "{text} paragraf lain di tabel informasi artikel juga salah jenis huruf.",
+                 suggestion=f"Gunakan {spec['font']} pada seluruh isi tabel.", severity="warning")
+    res.add_many(bad_size, "{text} paragraf lain di tabel informasi artikel juga salah ukuran huruf.",
+                 suggestion=f"Gunakan ukuran {spec['size_pt']} pt.", severity="warning")
+    res.add_many(bad_line, "{text} paragraf lain di tabel informasi artikel juga salah spasi baris.",
+                 suggestion=f"Paragraph > Line spacing: Multiple {spec['line_spacing']}.", severity="warning")
+
+
+def _flat_text(text):
     return re.sub(r"[^a-z0-9]", "", (text or "").lower())
 
 
-HF_LABEL = {"header_first": "Header halaman pertama", "header_odd": "Header halaman ganjil",
-            "header_even": "Header halaman genap", "footer_first": "Footer halaman pertama",
-            "footer_odd": "Footer halaman ganjil", "footer_even": "Footer halaman genap"}
+def check_article_table(pd, prm, res, opt):
+    """Tabel informasi artikel: bentuk tabel, abstrak, kata kunci, dan penulis korespondensi."""
+    notes = []
+    if pd.article_table is None:
+        res.add("Tabel informasi artikel (Informasi Artikel | ABSTRAK) tidak ditemukan.",
+                para=_article_anchor(pd, "table"), suggestion=IDENTITY_TABLE_HINT)
+        notes.append("tabel tidak ditemukan")
+    else:
+        _check_article_shape(pd, pd.article_table, prm, res)
+        notes.append(f"tabel {pd.article_table['rows']}value{pd.article_table['cols']}")
+    for name, part, label in (("abstract", check_abstract, "abstrak"), ("keywords", check_keywords, "kata kunci"),
+                              ("corresponding", _part_corresponding, "penulis korespondensi")):
+        res.note = ""
+        part(pd, prm[name], res, opt)
+        if res.note:
+            notes.append(f"{label}: {res.note}")
+    res.note = "; ".join(notes)
 
 
-def check_header_footer(pd, prm, res, opt):
-    """K05: pembedaan halaman pertama / ganjil / genap, isi wajib, nomor halaman, sisa teks template."""
-    fl, hf = pd.hf_flags, pd.headers_footers
-    if prm["require_different_first_page"] and not fl.get("different_first"):
-        res.add("Opsi 'Different First Page' tidak aktif; header/footer halaman pertama tidak akan tampil berbeda.",
-                suggestion="Layout > Page Setup > Layout > centang 'Different first page'.")
-    if prm["require_odd_even"] and not fl.get("odd_even"):
-        res.add("Opsi 'Different Odd & Even Pages' tidak aktif; header/footer halaman genap diabaikan.",
-                suggestion="Layout > Page Setup > Layout > centang 'Different odd and even'.")
-    for key, label in HF_LABEL.items():
-        r = hf[key]
-        needs = prm["contains"].get(key, [])
-        if not r["defined"] or (not r["text"] and not r["page_field"]):
-            if needs or key in prm["require_page_field"]:
-                res.add(f"{label} kosong atau tidak terdefinisi.",
-                        suggestion="Pulihkan header/footer dari template jurnal.")
-            continue
-        if key in prm.get("require_table", []) and not r["in_table"]:
-            where = ("sebagian isinya (teks atau nomor halaman) berada di luar tabel" if r["has_table"]
-                     else "tidak berada di dalam tabel")
-            res.add(f"{label} {where}; template menempatkan isi header/footer di dalam tabel.",
-                    suggestion="Gunakan header/footer bawaan template (salin tabelnya), jangan mengetik ulang sebagai paragraf biasa.")
-        for tok in needs:
-            if _flat(tok) not in _flat(r["text"]):
-                res.add(f"{label} tidak memuat '{tok}'.", suggestion="Gunakan header/footer bawaan template.")
-        if key in prm["require_page_field"] and not r["page_field"]:
-            res.add(f"{label} tidak memuat nomor halaman otomatis (field PAGE).",
-                    suggestion="Insert > Page Number, bukan mengetik angka manual.")
-        if key in prm["require_text_beyond_page"] and not r["content"]:
-            res.add(f"{label} hanya berisi nomor halaman; seharusnya memuat judul singkat dan nama penulis.",
-                    suggestion="Isi judul singkat dan nama penulis pada footer halaman genap.")
-        for ph in prm["placeholders"].get(key, []):
-            if ph.lower() in r["text"].lower():
-                res.add(f"{label} masih memuat teks bawaan template ('{ph}').",
-                        suggestion="Ganti dengan judul singkat dan nama penulis naskah ini.", severity="warning")
-                break
-        for ph in prm["editor_fields"].get(key, []):
-            if ph.lower() in r["text"].lower():
-                res.add(f"{label}: kolom volume/nomor/halaman/bulan-tahun diisi oleh editor; abaikan jika naskah belum terbit.",
-                        severity="info", comment=False)
-                break
-    res.note = ("halaman pertama berbeda" if fl.get("different_first") else "halaman pertama sama") + \
-               ", " + ("ganjil-genap berbeda" if fl.get("odd_even") else "ganjil-genap sama")
+def check_body_format(pd, prm, res, opt):
+    """Format paragraf isi: huruf, spasi baris, indentasi, perataan, istilah asing miring, spasi kosong."""
+    notes = []
+    for part in (_part_font, _part_paragraph):
+        res.note = ""
+        part(pd, prm, res, opt)
+        notes.append(res.note)
+    res.note = "; ".join(text for text in notes if text)
+
+
+def check_document_setup(pd, prm, res, opt):
+    """Pengaturan dokumen: ukuran kertas, margin, layout kolom, dan batas halaman (masing-masing punya severity sendiri)."""
+    notes = []
+    for name, label, part in (("paper_size", "kertas", check_paper_size), ("margins", "margin", check_margins),
+                              ("columns", "kolom", check_columns), ("page_count", "halaman", check_page_count)):
+        spec = prm[name]
+        res.default_severity = spec.get("severity", "error")
+        res.note = ""
+        part(pd, spec["params"], res, opt)
+        if res.note:
+            notes.append(f"{label} {res.note}")
+    res.default_severity = prm.get("severity", "error")
+    res.note = "; ".join(notes)
 
 
 def _italic_coverage(p, start, end):
@@ -717,8 +868,8 @@ def foreign_kwargs(pd, prm):
 
 
 def _foreign_italic(pd, prm, res, opt):
-    """Bagian K14: pada naskah berbahasa Indonesia, istilah asing di badan teks dicetak miring.
-    Menambahkan temuan ke `res` dan mengembalikan ringkasan teks. Tidak pernah mengubah status K14 menjadi
+    """Bagian K13: pada naskah berbahasa Indonesia, istilah asing di badan teks dicetak miring.
+    Menambahkan temuan ke `res` dan mengembalikan ringkasan teks. Tidak pernah mengubah status K13 menjadi
     'dilewati': pada naskah berbahasa asing hanya bagian miring ini yang dilewati, indentasi/perataan tetap diperiksa."""
     from . import langid
     body = [p for p in pd.paras if p.role in ("body", "list") and p.words >= 3 and p.raw_text]
@@ -754,13 +905,10 @@ def _foreign_italic(pd, prm, res, opt):
 
 
 CHECKS = {
-    "paper_size": check_paper_size, "margins": check_margins, "columns": check_columns,
-    "body_font": check_body_font, "title": check_title, "abstract": check_abstract,
-    "keywords": check_keywords, "structure": check_structure, "headings": check_headings,
-    "intro_paragraphs": check_intro_paragraphs, "captions": check_captions,
-    "figure_citations": check_figure_citations, "body_paragraph": check_body_paragraph,
-    "conclusion": check_conclusion, "page_count": check_page_count,
-    "authors": check_authors, "header_footer": check_header_footer,
+    "document_setup": check_document_setup, "hf_region": check_hf_region, "title": check_title,
+    "authors": check_authors, "article_table": check_article_table, "structure": check_structure,
+    "headings": check_headings, "body_format": check_body_format, "intro_paragraphs": check_intro_paragraphs,
+    "captions": check_captions, "figure_citations": check_figure_citations,
 }
 
 
@@ -775,7 +923,7 @@ class RuleEngine:
         options, results = options or {}, []
         for crit in self.criteria("M3"):
             res = CriterionResult(crit["id"], crit["kode"], crit["nama"], "M3", crit["severity"],
-                                  group=crit.get("kelompok", ""))
+                                  group=crit.get("kelompok", ""), check=crit["check"])
             CHECKS[crit["check"]](parsed, crit["params"], res, options)
             results.append(res.finalize())
         return results

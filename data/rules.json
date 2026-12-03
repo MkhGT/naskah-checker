@@ -1,126 +1,281 @@
 {
-  "versi": "2.0",
+  "versi": "3.0",
   "sumber": "Template-Final.docx (JISINTA UNTIRTA) + kriteria final pengelola",
-  "catatan": "Urutan dan kelompok mengikuti kriteria final (A Pengaturan dokumen, B Identitas dokumen, C Isi dokumen, D Referensi). K18 ditangani M4 (+M5 Crossref); K01-K17 oleh M3. body_columns (K03), allowlist/force_terms (K14.foreign_italic), dan ambang lain adalah kebijakan jurnal: sesuaikan di sini tanpa mengubah kode.",
+  "catatan": "Urutan dan kelompok mengikuti kriteria final (A Pengaturan dokumen, B Identitas dokumen, C Isi dokumen, D Referensi). K17 ditangani M4 (+M5 Crossref); K01-K16 oleh M3. K01 menggabungkan kertas, margin, kolom, dan batas halaman (tiap bagian punya severity sendiri). K02-K07 adalah header/footer per wilayah; ukuran tabel dalam inci dan toleransi lebar diatur di params.table.width_tolerance_in. body_columns (K01), allowlist/force_terms (K13.foreign_italic), dan ambang lain adalah kebijakan jurnal: sesuaikan di sini tanpa mengubah kode.",
   "kriteria": [
     {
       "id": 1,
       "kode": "K01",
       "kelompok": "A. Pengaturan dokumen",
-      "nama": "Ukuran kertas",
+      "nama": "Pengaturan dokumen (ukuran kertas, margin, layout kolom, batas halaman)",
       "modul": "M3",
-      "check": "paper_size",
+      "check": "document_setup",
       "severity": "error",
       "params": {
-        "paper": "A4"
+        "paper_size": {
+          "severity": "error",
+          "params": {
+            "paper": "A4"
+          }
+        },
+        "margins": {
+          "severity": "error",
+          "params": {
+            "top_cm": 2.5,
+            "left_cm": 2.5,
+            "right_cm": 2.0,
+            "bottom_cm": 2.0,
+            "tolerance_cm": 0.1
+          }
+        },
+        "columns": {
+          "severity": "error",
+          "params": {
+            "identity_columns": 1,
+            "body_columns": 1
+          }
+        },
+        "page_count": {
+          "severity": "warning",
+          "params": {
+            "max_pages": {
+              "orisinal": 12,
+              "review": 16
+            },
+            "words_per_page_estimate": 600
+          }
+        }
       },
-      "sumber": "Naskah dicetak pada kertas A4 (semua section)"
+      "sumber": "Kertas A4; margin atas dan kiri 2,5 cm, kanan dan bawah 2 cm; bagian identitas 1 kolom dan isi mulai Pendahuluan sesuai body_columns; maksimal 12 halaman (orisinal) / 16 halaman (review)"
     },
     {
       "id": 2,
       "kode": "K02",
-      "kelompok": "A. Pengaturan dokumen",
-      "nama": "Margin",
+      "kelompok": "B. Identitas dokumen",
+      "nama": "Header halaman pertama",
       "modul": "M3",
-      "check": "margins",
+      "check": "hf_region",
       "severity": "error",
       "params": {
-        "top_cm": 2.5,
-        "left_cm": 2.5,
-        "right_cm": 2.0,
-        "bottom_cm": 2.0,
-        "tolerance_cm": 0.1
+        "region": "header_first",
+        "require_flag": "different_first",
+        "table": {
+          "full_borders": true,
+          "width_tolerance_in": 0.02,
+          "rows": 1,
+          "cols": 2,
+          "total_in": 6.5,
+          "col_in": [
+            2.32,
+            4.18
+          ],
+          "min_row_in": 0.81
+        },
+        "cells": {
+          "1": {
+            "logo": true
+          },
+          "2": {
+            "text": "JURNAL INFORMATIKA DAN SISTEM INFORMASI UNTIRTA",
+            "font": "Cambria",
+            "size_pt": 14,
+            "bold": true,
+            "alignment": "center",
+            "valign": "center"
+          }
+        },
+        "size_tolerance": 0.1
       },
-      "sumber": "Margin atas dan kiri 2,5 cm, margin kanan dan bawah 2 cm (semua section)"
+      "sumber": "Tabel 1 baris 2 kolom berborder penuh (All Borders), lebar total 6,50\" (kolom 1 logo 2,32\", kolom 2 4,18\"), tinggi baris minimal 0,81\"; teks JURNAL INFORMATIKA DAN SISTEM INFORMASI UNTIRTA rata tengah horizontal dan vertikal, Cambria 14 pt tebal"
     },
     {
       "id": 3,
       "kode": "K03",
-      "kelompok": "A. Pengaturan dokumen",
-      "nama": "Layout kolom (identitas 1 kolom; isi dimulai dari Pendahuluan)",
+      "kelompok": "B. Identitas dokumen",
+      "nama": "Footer halaman pertama",
       "modul": "M3",
-      "check": "columns",
+      "check": "hf_region",
       "severity": "error",
       "params": {
-        "identity_columns": 1,
-        "body_columns": 1
+        "region": "footer_first",
+        "table": {
+          "full_borders": true,
+          "width_tolerance_in": 0.02,
+          "rows": 1,
+          "cols": 2,
+          "total_in": 6.5,
+          "col_in": [
+            6.0,
+            0.5
+          ]
+        },
+        "cells": {
+          "1": {
+            "empty": true
+          },
+          "2": {
+            "page_field": true,
+            "alignment": "right"
+          }
+        },
+        "size_tolerance": 0.1
       },
-      "sumber": "Bagian identitas (judul sampai kata kunci) 1 kolom; tata letak kolom dimulai dari bagian isi (Pendahuluan). Jumlah kolom bagian isi = body_columns (SESUAIKAN dengan template final)"
+      "sumber": "Tabel 1 baris 2 kolom berborder penuh, lebar total 6,50\"; kolom 1 (6,00\") kosong; kolom 2 (0,50\") berisi field nomor halaman (PAGE) rata kanan"
     },
     {
       "id": 4,
       "kode": "K04",
-      "kelompok": "A. Pengaturan dokumen",
-      "nama": "Batas halaman",
+      "kelompok": "B. Identitas dokumen",
+      "nama": "Header halaman genap",
       "modul": "M3",
-      "check": "page_count",
-      "severity": "warning",
+      "check": "hf_region",
+      "severity": "error",
       "params": {
-        "max_pages": {
-          "orisinal": 12,
-          "review": 16
+        "region": "header_even",
+        "require_flag": "odd_even",
+        "table": {
+          "full_borders": true,
+          "width_tolerance_in": 0.02,
+          "rows": 1,
+          "cols": 3,
+          "total_in": 6.5,
+          "col_in": [
+            4.0,
+            1.25,
+            1.25
+          ]
         },
-        "words_per_page_estimate": 600
+        "cell_defaults": {
+          "font": "Cambria",
+          "size_pt": 10
+        },
+        "cells": {
+          "1": {
+            "text": "JISINTA: Jurnal Informatika dan Sistem Informasi UNTIRTA",
+            "alignment": "justify"
+          },
+          "2": {
+            "text": "E-ISSN 3163-7434",
+            "alignment": "right"
+          },
+          "3": {
+            "text": "P-ISSN",
+            "alignment": "right"
+          }
+        },
+        "size_tolerance": 0.1
       },
-      "sumber": "Maksimal 12 halaman (artikel penelitian orisinal) dan 16 halaman (review/survei)"
+      "sumber": "Tabel 1 baris 3 kolom berborder penuh, lebar total 6,50\", Cambria 10 pt; kolom 1 (4,00\", rata kiri-kanan) 'JISINTA: Jurnal Informatika dan Sistem Informasi UNTIRTA'; kolom 2 (1,25\", rata kanan) 'E-ISSN 3163-7434'; kolom 3 (1,25\", rata kanan) 'P-ISSN'"
     },
     {
       "id": 5,
       "kode": "K05",
       "kelompok": "B. Identitas dokumen",
-      "nama": "Header dan footer (halaman pertama, ganjil, genap)",
+      "nama": "Footer halaman genap",
       "modul": "M3",
-      "check": "header_footer",
+      "check": "hf_region",
       "severity": "error",
       "params": {
-        "require_different_first_page": true,
-        "require_odd_even": true,
-        "contains": {
-          "header_first": [
-            "JURNAL INFORMATIKA DAN SISTEM INFORMASI UNTIRTA"
-          ],
-          "header_odd": [
-            "JISINTA"
-          ],
-          "header_even": [
-            "JISINTA",
-            "E-ISSN"
+        "region": "footer_even",
+        "table": {
+          "full_borders": true,
+          "width_tolerance_in": 0.02,
+          "rows": 1,
+          "cols": 2,
+          "total_in": 6.5,
+          "col_in": [
+            6.0,
+            0.5
           ]
         },
-        "require_page_field": [
-          "footer_first",
-          "footer_odd",
-          "footer_even"
+        "cells": {
+          "1": {
+            "font": "Cambria",
+            "size_pt": 8,
+            "paragraphs": 2,
+            "paragraphs_hint": "Baris 1 judul artikel (tebal), baris 2 daftar penulis."
+          },
+          "2": {
+            "page_field": true,
+            "alignment": "right",
+            "valign": "center"
+          }
+        },
+        "article_lines": true,
+        "placeholders": [
+          "Judul Naskah Harus Ringkas",
+          "Penulis1",
+          "Penulis2"
         ],
-        "require_text_beyond_page": [
-          "footer_even"
-        ],
-        "placeholders": {
-          "footer_even": [
-            "Judul Naskah Harus Ringkas",
-            "Penulis1",
-            "Penulis2"
-          ]
-        },
-        "editor_fields": {
-          "header_odd": [
-            "Volume x",
-            "Bulan-Tahun"
-          ]
-        },
-        "require_table": [
-          "header_first",
-          "header_even",
-          "footer_first",
-          "footer_odd",
-          "footer_even"
-        ]
+        "size_tolerance": 0.1
       },
-      "sumber": "Header halaman pertama, ganjil, dan genap berbeda; footer memuat nomor halaman; footer genap memuat judul singkat dan nama penulis; isi header/footer berada di dalam tabel seperti template (kecuali header ganjil yang di template berupa paragraf biasa, jadi tidak ada di require_table)"
+      "sumber": "Tabel 1 baris 2 kolom berborder penuh, lebar total 6,50\"; kolom 1 (6,00\") Cambria 8 pt berisi 2 paragraf (baris 1 = judul artikel tebal, baris 2 = daftar penulis); kolom 2 (0,50\") field nomor halaman (PAGE) rata kanan dan tengah vertikal"
     },
     {
       "id": 6,
       "kode": "K06",
+      "kelompok": "B. Identitas dokumen",
+      "nama": "Header halaman ganjil",
+      "modul": "M3",
+      "check": "hf_region",
+      "severity": "error",
+      "params": {
+        "region": "header_odd",
+        "paragraph": {
+          "font": "Quattrocento Sans",
+          "size_pt": 9,
+          "alignment": "justify",
+          "bottom_border_pt": 2.25,
+          "border_tolerance_pt": 0.25,
+          "must_contain": [
+            "JISINTA"
+          ]
+        },
+        "editor_fields": [
+          "Volume x",
+          "Bulan-Tahun"
+        ],
+        "size_tolerance": 0.1
+      },
+      "sumber": "Quattrocento Sans 9 pt rata kiri-kanan (justify); hanya border bawah setebal 2,25 pt (tanpa border atas, kiri, kanan); teks memuat kata JISINTA"
+    },
+    {
+      "id": 7,
+      "kode": "K07",
+      "kelompok": "B. Identitas dokumen",
+      "nama": "Footer halaman ganjil",
+      "modul": "M3",
+      "check": "hf_region",
+      "severity": "error",
+      "params": {
+        "region": "footer_odd",
+        "table": {
+          "full_borders": true,
+          "width_tolerance_in": 0.02,
+          "rows": 1,
+          "cols": 2,
+          "total_in": 6.5,
+          "col_in": [
+            6.0,
+            0.5
+          ]
+        },
+        "cells": {
+          "1": {
+            "empty": true
+          },
+          "2": {
+            "page_field": true,
+            "alignment": "right"
+          }
+        },
+        "size_tolerance": 0.1
+      },
+      "sumber": "Tabel 1 baris 2 kolom berborder penuh, lebar total 6,50\"; kolom 1 (6,00\") kosong; kolom 2 (0,50\") berisi field nomor halaman (PAGE) rata kanan"
+    },
+    {
+      "id": 8,
+      "kode": "K08",
       "kelompok": "B. Identitas dokumen",
       "nama": "Judul (Cambria 16 pt, tebal, tengah, spasi sesudah 6 pt)",
       "modul": "M3",
@@ -154,10 +309,10 @@
       "sumber": "Judul: Cambria 16 pt, tebal, rata tengah, spasi sesudah 6 pt; maksimal 15 kata; tidak memuat kata seperti Tinjauan/Gambaran Umum/Pendahuluan, Review, Studi Kasus/Kajian, Survei, Pendekatan, Komparatif, Analisis, Investigasi"
     },
     {
-      "id": 7,
-      "kode": "K07",
+      "id": 9,
+      "kode": "K09",
       "kelompok": "B. Identitas dokumen",
-      "nama": "Penulis, afiliasi, dan penulis korespondensi",
+      "nama": "Penulis dan afiliasi",
       "modul": "M3",
       "check": "authors",
       "severity": "error",
@@ -167,76 +322,108 @@
         "author_size_pt": 10.0,
         "affiliation_size_pt": 9.0,
         "size_tolerance": 0.1,
-        "require_corresponding": true,
         "placeholders": [
           "Penulis Pertama",
           "Penulis Kedua",
           "Penulis Ketiga",
           "(10 pt)",
-          "(9 pt)",
-          "Nama Penulis Korespondensi",
-          "nama@untirta.ac.id"
+          "(9 pt)"
         ],
         "space_after_pt": 6.0,
-        "space_tolerance_pt": 0.5,
-        "identity_in_table": [
-          "informasi",
-          "korespondensi"
-        ],
-        "identity_single_table": true,
-        "require_article_info": true,
-        "corresponding_lines": true
+        "space_tolerance_pt": 0.5
       },
-      "sumber": "Penulis: Cambria 10 pt, rata tengah, spasi sesudah 6 pt; afiliasi: Cambria 9 pt, rata tengah, spasi sesudah 6 pt; penanda angka penulis-afiliasi cocok; penulis korespondensi memuat email; Informasi/Riwayat Artikel dan Penulis Korespondensi berada di tabel identitas (satu tabel bersama Abstrak dan Kata Kunci); penulis korespondensi ditulis per baris: nama, afiliasi/instansi, email"
-    },
-    {
-      "id": 8,
-      "kode": "K08",
-      "kelompok": "B. Identitas dokumen",
-      "nama": "Abstrak",
-      "modul": "M3",
-      "check": "abstract",
-      "severity": "error",
-      "params": {
-        "min_words": 100,
-        "max_words": 250,
-        "allow_citations": false,
-        "require_in_table": true,
-        "format": {
-          "font": "Cambria",
-          "size_pt": 10.0,
-          "alignment": "justify",
-          "size_tolerance": 0.1
-        }
-      },
-      "sumber": "Abstrak terdiri atas 100-250 kata; tidak memuat sitasi; berada di tabel identitas; Cambria 10 pt rata kiri-kanan"
-    },
-    {
-      "id": 9,
-      "kode": "K09",
-      "kelompok": "B. Identitas dokumen",
-      "nama": "Kata kunci",
-      "modul": "M3",
-      "check": "keywords",
-      "severity": "error",
-      "params": {
-        "min": 3,
-        "max": 5,
-        "alphabetical": true,
-        "forbidden_words": [
-          "dan",
-          "dari"
-        ],
-        "require_in_table": true,
-        "format": {
-          "alignment": "left"
-        }
-      },
-      "sumber": "Terdiri atas 3-5 kata kunci; disusun berdasarkan urutan abjad; hindari kata penghubung dan/dari; berada di tabel identitas; rata kiri"
+      "sumber": "Penulis: Cambria 10 pt, rata tengah, spasi sesudah 6 pt; afiliasi: Cambria 9 pt, rata tengah, spasi sesudah 6 pt; penanda angka penulis-afiliasi cocok"
     },
     {
       "id": 10,
       "kode": "K10",
+      "kelompok": "B. Identitas dokumen",
+      "nama": "Tabel informasi artikel (riwayat, kata kunci, abstrak, penulis korespondensi)",
+      "modul": "M3",
+      "check": "article_table",
+      "severity": "error",
+      "params": {
+        "table": {
+          "rows": 4,
+          "cols": 2,
+          "col_in": [
+            1.8,
+            4.7
+          ],
+          "total_in": 6.5,
+          "full_borders": true,
+          "width_tolerance_in": 0.02,
+          "font": "Cambria",
+          "size_pt": 10.0,
+          "size_tolerance": 0.1,
+          "line_spacing": 1.15,
+          "line_spacing_tolerance": 0.05,
+          "row1": {
+            "left": "Informasi Artikel",
+            "right": "ABSTRAK",
+            "bold": true
+          },
+          "left_labels": {
+            "2": "Riwayat Artikel",
+            "3": "Kata Kunci"
+          },
+          "left_alignment": "left",
+          "last_row_label": "Penulis Korespondensi"
+        },
+        "abstract": {
+          "min_words": 100,
+          "max_words": 250,
+          "allow_citations": false,
+          "require_in_table": true,
+          "format": {
+            "alignment": "justify"
+          }
+        },
+        "keywords": {
+          "min": 3,
+          "max": 5,
+          "alphabetical": true,
+          "forbidden_words": [
+            "dan",
+            "dari"
+          ],
+          "require_in_table": true,
+          "format": {
+            "alignment": "left"
+          },
+          "forbid_plural": true,
+          "plural_exceptions": [
+            "bayes",
+            "means",
+            "k-means",
+            "series",
+            "news",
+            "bus",
+            "canvas",
+            "atlas",
+            "kubernetes"
+          ]
+        },
+        "corresponding": {
+          "require": true,
+          "lines": true,
+          "identity_in_table": [
+            "informasi",
+            "korespondensi"
+          ],
+          "identity_single_table": true,
+          "require_article_info": true,
+          "placeholders": [
+            "Nama Penulis Korespondensi",
+            "nama@untirta.ac.id"
+          ]
+        }
+      },
+      "sumber": "Tabel 4 baris 2 kolom berborder penuh, kolom 1 = 1,80\" dan kolom 2 = 4,70\", seluruh isi Cambria 10 pt spasi 1,15; baris 1 label tebal 'Informasi Artikel' dan 'ABSTRAK'; baris 2-3 kolom kiri diawali 'Riwayat Artikel' dan 'Kata Kunci' (rata kiri; 3-5 kata kunci urut abjad, tanpa dan/dari, tanpa bentuk jamak); kolom kanan baris 2-3 digabung untuk abstrak (rata kiri-kanan, 100-250 kata, tanpa sitasi); baris 4 digabung 2 kolom untuk 'Penulis Korespondensi' (nama, afiliasi/instansi, email per baris)"
+    },
+    {
+      "id": 11,
+      "kode": "K11",
       "kelompok": "C. Isi dokumen",
       "nama": "Struktur IMRaD",
       "modul": "M3",
@@ -265,8 +452,8 @@
       "sumber": "Struktur IMRaD: Pendahuluan, Metode, Hasil dan Pembahasan, Kesimpulan, Referensi (Ucapan Terima Kasih opsional); bagian lain seperti Tinjauan Pustaka tidak dianggap sesuai"
     },
     {
-      "id": 11,
-      "kode": "K11",
+      "id": 12,
+      "kode": "K12",
       "kelompok": "C. Isi dokumen",
       "nama": "Format subjudul (indentasi dan spasi)",
       "modul": "M3",
@@ -307,46 +494,19 @@
       "sumber": "Subjudul: nomor rata di 0 dan teks menjorok 0,25 in (indentasi left 0,25 in dengan hanging 0,25 in); H1 spasi sebelum/sesudah 6/6 pt, H2 6/3 pt, H3 6/2 pt; H1 tebal kapital, H2 tebal, H3 tidak tebal; bernomor"
     },
     {
-      "id": 12,
-      "kode": "K12",
+      "id": 13,
+      "kode": "K13",
       "kelompok": "C. Isi dokumen",
-      "nama": "Jenis dan ukuran huruf, spasi",
+      "nama": "Format paragraf isi (huruf, spasi, indentasi, perataan, istilah asing miring, spasi kosong)",
       "modul": "M3",
-      "check": "body_font",
+      "check": "body_format",
       "severity": "warning",
       "params": {
         "font": "Cambria",
         "size_pt": 10.0,
         "line_spacing": 1.15,
         "line_spacing_tolerance": 0.05,
-        "size_tolerance": 0.1
-      },
-      "sumber": "huruf Cambria 10 pt; spasi 1,15"
-    },
-    {
-      "id": 13,
-      "kode": "K13",
-      "kelompok": "C. Isi dokumen",
-      "nama": "Jumlah paragraf Pendahuluan",
-      "modul": "M3",
-      "check": "intro_paragraphs",
-      "severity": "error",
-      "params": {
-        "min": 3,
-        "max": 6,
-        "min_words_per_paragraph": 15
-      },
-      "sumber": "Minimal 3 paragraf (disusun dalam 3-6 paragraf)"
-    },
-    {
-      "id": 14,
-      "kode": "K14",
-      "kelompok": "C. Isi dokumen",
-      "nama": "Format paragraf isi (indentasi, perataan, istilah asing miring, spasi kosong)",
-      "modul": "M3",
-      "check": "body_paragraph",
-      "severity": "warning",
-      "params": {
+        "size_tolerance": 0.1,
         "first_line_indent_cm": 1.27,
         "indent_tolerance_cm": 0.15,
         "alignment": "justify",
@@ -397,7 +557,22 @@
           "empty_paragraphs": true
         }
       },
-      "sumber": "Tata letak rata kiri-kanan; paragraf menjorok 1,27 cm; pada naskah berbahasa Indonesia, istilah asing di paragraf/isi subbab dicetak miring (italic), tidak berlaku untuk naskah berbahasa asing; tidak ada spasi ganda atau baris kosong pengatur jarak"
+      "sumber": "Cambria 10 pt, spasi 1,15; tata letak rata kiri-kanan; paragraf menjorok 1,27 cm; pada naskah berbahasa Indonesia istilah asing dicetak miring; tidak ada spasi ganda atau baris kosong pengatur jarak"
+    },
+    {
+      "id": 14,
+      "kode": "K14",
+      "kelompok": "C. Isi dokumen",
+      "nama": "Jumlah paragraf Pendahuluan",
+      "modul": "M3",
+      "check": "intro_paragraphs",
+      "severity": "error",
+      "params": {
+        "min": 3,
+        "max": 6,
+        "min_words_per_paragraph": 15
+      },
+      "sumber": "Minimal 3 paragraf (disusun dalam 3-6 paragraf)"
     },
     {
       "id": 15,
@@ -435,21 +610,6 @@
     {
       "id": 17,
       "kode": "K17",
-      "kelompok": "C. Isi dokumen",
-      "nama": "Kesimpulan tidak mengulang isi abstrak",
-      "modul": "M3",
-      "check": "conclusion",
-      "severity": "warning",
-      "params": {
-        "sentence_similarity": 0.8,
-        "overlap_ratio": 0.3,
-        "require_suggestion": true
-      },
-      "sumber": "Tidak mengulang isi abstrak; menyertakan saran untuk penelitian selanjutnya"
-    },
-    {
-      "id": 18,
-      "kode": "K18",
       "kelompok": "D. Referensi",
       "nama": "Sitasi dan daftar pustaka format IEEE, verifikasi Crossref",
       "modul": "M4",

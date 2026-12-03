@@ -14,10 +14,12 @@ naskah/
 varian/
 varians/
 
+
 # hasil evaluasi dan naskah uji, sesuaikan dengan nama folder yang Anda pakai
 varian/
 hasil/
 naskah/
+hasil2/
 
 # editor dan sistem operasi
 .vscode/

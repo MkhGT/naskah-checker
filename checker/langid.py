@@ -39,7 +39,7 @@ SENT_RE = re.compile(r"[^.!?\n]+[.!?]?")
 
 # --- penjaga singkatan / bukan-kata (mencegah 'dfl', 'pkg', 'src' dibaca sebagai bahasa Inggris) -----------
 # Singkatan, nama berkas/variabel, dan akronim yang lazim di naskah teknis. Ini kebijakan bawaan; jurnal bisa
-# menambah lewat `abbreviations` di rules.json (K14 -> foreign_italic).
+# menambah lewat `abbreviations` di rules.json (K13 -> foreign_italic).
 ABBREVIATIONS = frozenset("""
     pkg src cfg conf config tbl img msg btn env fig figs eq eqs ref refs vol vols sec avg std var vars num
     def func obj lib libs dir dirs dll exe tmp temp doc docs init bool int str dfl cpu gpu tpu ram rom api sdk

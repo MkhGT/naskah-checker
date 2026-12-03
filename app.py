@@ -44,8 +44,11 @@ def create_app(jobs_dir=None, use_crossref=None, retention_minutes=None, sweep_i
     app.jinja_env.globals.update(STATUS=STATUS, CR_LABEL=CR_LABEL, RETENTION_MINUTES=math.ceil(minutes),
                                  TEMPLATE_URL=app.config["TEMPLATE_URL"])
 
-    # hapus sisa job lama saat start, lalu cek berkala di latar belakang
-    m1_upload.purge_expired(app.config["JOBS_DIR"], app.config["RETENTION_SECONDS"])
+    # saat start: hapus job yang sudah kedaluwarsa; dengan PURGE_ON_START=1 semua job lama dihapus tanpa melihat umurnya
+    # (hanya untuk pengembangan lokal: setiap worker/restart akan menghapus job yang sedang dipakai worker lain)
+    purge_all = os.environ.get("PURGE_ON_START", "1").strip() == "1"
+    m1_upload.purge_expired(app.config["JOBS_DIR"], -1 if purge_all else app.config["RETENTION_SECONDS"])
+    # lalu cek berkala di latar belakang
     if sweep_interval and sweep_interval > 0:
         def _sweeper():
             stop = threading.Event()

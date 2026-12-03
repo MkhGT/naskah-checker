@@ -15,6 +15,8 @@ from docx.table import Table
 from docx.text.paragraph import Paragraph
 from docx.text.run import Run
 
+from . import tablegeom
+
 ALIGN = {0: "left", 1: "center", 2: "right", 3: "justify"}
 
 SECTION_ALIASES = [
@@ -86,6 +88,8 @@ class ParsedDoc:
     abstract_text: str = ""
     abstract_idx: Optional[int] = None
     abstract_idxs: List[int] = field(default_factory=list)       # semua paragraf isi abstrak
+    abstract_label_found: bool = False                           # label/sel 'Abstrak' ada walau isinya tidak terbaca
+    abstract_label_idx: Optional[int] = None
     keywords: List[str] = field(default_factory=list)
     keywords_idx: Optional[int] = None
     keywords_idxs: List[int] = field(default_factory=list)       # semua paragraf kata kunci
@@ -99,6 +103,8 @@ class ParsedDoc:
     # letak elemen identitas artikel: kunci -> [{label, idx, table_index}]; table_index None = bukan di tabel.
     # kunci: informasi (Informasi/Riwayat Artikel), abstrak, kata_kunci, korespondensi
     identity: dict = field(default_factory=dict)
+    # model tabel informasi artikel (Informasi Artikel | ABSTRAK ...), None bila tidak ada
+    article_table: Optional[dict] = None
 
     def para(self, idx):
         return self.paras[idx] if idx is not None and 0 <= idx < len(self.paras) else None
@@ -425,6 +431,59 @@ def _has_page_field(el):
     return any(re.search(r"\bPAGE\b", f.get(qn("w:instr")) or "") for f in el.iter(qn("w:fldSimple")))
 
 
+def _doc_default_font(doc):
+    v = doc.styles.element.xpath("w:docDefaults/w:rPrDefault/w:rPr/w:rFonts/@w:ascii")
+    return v[0] if v else None
+
+
+def _pbdr(par):
+    """Border paragraf efektif per sisi: pengaturan langsung, lalu style paragraf (dan basedOn)."""
+    merged = tablegeom.read_borders(par._p.find(qn("w:pPr") + "/" + qn("w:pBdr")))
+    for st in _chain(par.style):
+        for edge, value in tablegeom.read_borders(st.element.find(qn("w:pPr") + "/" + qn("w:pBdr"))).items():
+            merged.setdefault(edge, value)
+    return merged
+
+
+def _hf_para(par, default_font, default_size):
+    """Format efektif satu paragraf header/footer: font, ukuran, tebal (semua run bertulisan), perataan, border."""
+    runs = [run for run in par.runs if run.text.strip()]
+    fonts, sizes, bolds = set(), set(), []
+    for run in runs:
+        name = _font(par, "name", run) or default_font
+        fonts.add((name or "").lower())
+        size = _font(par, "size", run)
+        sizes.add(round(size.pt, 1) if size is not None else default_size)
+        bolds.append(bool(_font(par, "bold", run)))
+    al = par.alignment if par.alignment is not None else _pf(par, "alignment")
+    return {
+        "text": norm(par.text),
+        "fonts": sorted(fonts), "sizes": sorted(sizes),
+        "bold": bool(bolds) and all(bolds),
+        "alignment": ALIGN.get(int(al), "left") if al is not None else "left",
+        "page_field": _has_page_field(par._p),
+        "has_drawing": bool(par._p.xpath(".//w:drawing | .//w:pict")),
+        "borders": _pbdr(par),
+    }
+
+
+def _hf_detail(part, doc):
+    """Isi satu header/footer: paragraf tingkat-atas dan tabel (beserta sel dan paragrafnya)."""
+    styles_el = doc.styles.element
+    default_font, default_size = _doc_default_font(doc), _doc_default_size(doc)
+    out = {"paras": [], "tables": []}
+    for block in part.iter_inner_content():
+        if isinstance(block, Paragraph):
+            out["paras"].append(_hf_para(block, default_font, default_size))
+            continue
+        model = tablegeom.table_model(block._tbl, styles_el)
+        for cell in model["cells"]:
+            cell["paras"] = [_hf_para(Paragraph(para_el, part), default_font, default_size)
+                             for para_el in cell.pop("p_els")]
+        out["tables"].append(model)
+    return out
+
+
 def _headers_footers(doc):
     """Enam wilayah pada section pertama: header/footer halaman pertama, ganjil (default), genap."""
     s = doc.sections[0]
@@ -439,7 +498,9 @@ def _headers_footers(doc):
                     "page_field": _has_page_field(part._element) if defined else False,
                     "content": re.sub(r"[\s\d]+$", "", text),     # teks di luar nomor halaman
                     "has_table": has_table,                          # ada tabel pada bagian ini
-                    "in_table": has_table and not outside}           # seluruh isi berada di dalam tabel
+                    "in_table": has_table and not outside,           # seluruh isi berada di dalam tabel
+                    "detail": _hf_detail(part, doc) if defined else {"paras": [], "tables": []},
+                    "has_drawing": bool(part._element.xpath(".//w:drawing | .//w:pict")) if defined else False}
     flags = {"different_first": bool(s.different_first_page_header_footer),
              "odd_even": bool(doc.settings.odd_and_even_pages_header_footer)}
     return out, flags
@@ -542,6 +603,9 @@ def parse(path):
             t["alignment"] = tb.alignment.name.lower() if tb.alignment is not None else "left"
             t["rows"], t["cols"] = len(tb.rows), len(tb.columns)
 
+    el_to_idx = {para._p: idx for idx, para, _ in raw}
+    pd.article_table = _article_table(t_objs, tables_front, pd, el_to_idx, doc.styles.element)
+
     for info in pd.paras:
         if info.role == "heading" or not info.text and not info.has_drawing:
             continue
@@ -600,6 +664,27 @@ def parse(path):
     return pd
 
 
+ARTICLE_TABLE_RE = re.compile(r"(?i)informasi artikel|article info|abstrak|abstract")
+
+
+def _article_table(t_objs, tables_front, pd, el_to_idx, styles_el):
+    """Tabel informasi artikel: tabel awal naskah yang baris pertamanya memuat 'Informasi Artikel' / 'Abstrak'.
+    Hasilnya model tabel (lihat tablegeom) dengan tiap sel dilengkapi teks dan indeks paragrafnya."""
+    for ti, tb in enumerate(t_objs):
+        if ti not in tables_front:
+            continue
+        first_row = tb._tbl.find(qn("w:tr"))
+        if first_row is None or not ARTICLE_TABLE_RE.search(_el_text(first_row)):
+            continue
+        model = tablegeom.table_model(tb._tbl, styles_el)
+        for cell in model["cells"]:
+            cell["idxs"] = [el_to_idx[para_el] for para_el in cell.pop("p_els") if para_el in el_to_idx]
+            cell["text"] = norm(" ".join(pd.paras[index].text for index in cell["idxs"]))
+        model["index"] = ti
+        return model
+    return None
+
+
 # Abstrak & kata kunci (kotak tabel atau paragraf biasa)
 def _split_keywords(chunks):
     out = []
@@ -624,6 +709,23 @@ def _keywords_from_table(pd, raw, tb):
                 pd.keywords_idxs = [i for i in (_find_idx(raw, q) for q in paras) if i is not None]
 
 
+# label bagian identitas: teks yang diawali label ini bukan isi abstrak dan bukan afiliasi
+IDENT_START_RE = re.compile(r"(?i)^\s*(penulis korespondensi|corresponding author|informasi artikel|article info(?:rmation)?|"
+                            r"riwayat artikel|article history|kata kunci|keywords?)\b")
+FRONT_STOP_RE = re.compile(r"(?i)^\s*(abstrak|abstract|penulis korespondensi|corresponding author|informasi artikel|"
+                           r"article info(?:rmation)?|riwayat artikel|article history|kata kunci|keywords?)\b")
+
+
+ABSTRACT_STOP_RE = re.compile(r"(?i)^\s*(kata kunci|keywords?|penulis korespondensi|corresponding author)\b")
+ABSTRACT_MIN_PARA_WORDS = 15          # paragraf isi abstrak minimal sepanjang ini (baris pendek dianggap bukan isi)
+
+
+def _not_abstract(text):
+    """Teks yang jelas bukan abstrak: diawali label identitas, atau data kontak (ada email dan pendek)."""
+    t = norm(text)
+    return bool(IDENT_START_RE.match(t)) or (bool(EMAIL_RE.search(t)) and len(t.split()) < 60)
+
+
 def _extract_front(doc, pd, raw, table_ranges):
     # (a) pola tabel: sel header "ABSTRAK" + sel "Kata Kunci:"
     abs_col = None
@@ -636,6 +738,7 @@ def _extract_front(doc, pd, raw, table_ranges):
                 abs_col = ci
         if abs_col is None:
             continue
+        pd.abstract_label_found = True
         best, seen = ("", None), []
         for row in tb.rows[1:]:
             if abs_col < len(row.cells):
@@ -643,7 +746,7 @@ def _extract_front(doc, pd, raw, table_ranges):
                 if any(c._tc is x for x in seen):
                     continue
                 seen.append(c._tc)
-                if len(norm(c.text)) > len(best[0]):
+                if len(norm(c.text)) > len(best[0]) and not _not_abstract(c.text):   # sel data penulis bukan abstrak
                     best = (norm(c.text), c)
         if best[0]:
             pd.abstract_text = best[0]
@@ -670,13 +773,18 @@ def _extract_front(doc, pd, raw, table_ranges):
                 chunks = [rest] if rest else []
                 idxs = [p.idx] if rest else []
                 for q in pd.paras[i + 1:]:
-                    if q.role == "heading" or re.match(r"(?i)^(kata kunci|keywords?)\b", q.text):
-                        break
-                    if q.text:
-                        chunks.append(q.text)
-                        idxs.append(q.idx)
-                pd.abstract_text, pd.abstract_idx = norm(" ".join(chunks)), p.idx
-                pd.abstract_idxs = idxs
+                    if q.role == "heading" or ABSTRACT_STOP_RE.match(q.text):
+                        break                                    # kata kunci / penulis korespondensi: abstrak selesai
+                    if not q.text or INFO_LABEL_RE.match(q.text) or HISTORY_LABEL_RE.match(q.text) or _not_abstract(q.text):
+                        continue                                 # label identitas dan baris kontak bukan abstrak
+                    chunks.append(q.text)
+                    idxs.append(q.idx)
+                panjang = [(c, i2) for c, i2 in zip(chunks, idxs) if len(c.split()) >= ABSTRACT_MIN_PARA_WORDS]
+                chunks, idxs = [c for c, _ in panjang], [i2 for _, i2 in panjang]     # baris pendek (tanggal riwayat, dsb.) dibuang
+                pd.abstract_label_found, pd.abstract_label_idx = True, p.idx
+                if chunks:                                       # tanpa isi: abstrak dianggap tidak ditemukan (diberi peringatan)
+                    pd.abstract_text, pd.abstract_idx = norm(" ".join(chunks)), p.idx
+                    pd.abstract_idxs = idxs
                 break
     if not pd.keywords:
         for i, p in enumerate(pd.paras):
@@ -795,10 +903,8 @@ def _extract_authors(pd, raw):
     for p in pd.paras:
         if p.role != "front" or not p.text or p.idx <= start:
             continue
-        if p.idx in stop or re.match(r"(?i)^(abstrak|abstract|kata kunci|keywords?)\b", p.text):
-            break
-        if re.match(r"(?i)^(penulis korespondensi|corresponding author)\b", p.text):
-            continue
+        if p.idx in stop or FRONT_STOP_RE.match(p.text):
+            break            # Abstrak / Kata Kunci / Informasi Artikel / Riwayat / Penulis Korespondensi bukan afiliasi
         block.append(p)
     if block:
         pd.authors, pd.affiliations = block[0], block[1:]
