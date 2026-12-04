@@ -212,6 +212,33 @@ python -m pytest -q -m "not slow"    # tanpa tes varian yang lama
 `tools/make_variants.py` membuat varian naskah berisi cacat yang disisipkan terkendali, dan `tools/run_batch.py`
 mengukur hasil serta waktu pemeriksaan pada banyak berkas. Keduanya dipakai untuk evaluasi, bukan untuk server.
 
+`tools/blackbox_test.py` menjalankan pengujian black box (partisi ekuivalensi dan analisis nilai batas) pada naskah
+dasar: tiap kasus mengubah satu masukan (mis. abstrak 251 kata, margin atas 2,61 cm, tebal border 1,75 pt), lalu
+membandingkan status kriteria terkait dengan hasil yang diharapkan.
+
+```bash
+python tools/blackbox_test.py "naskah/*-Base.docx" --out hasil_blackbox
+python tools/blackbox_test.py naskah/T01-Base.docx --daftar      # lihat daftar kasus uji tanpa menjalankan
+python tools/blackbox_test.py naskah/T01-Base.docx --only K10,K13
+```
+
+Keluarannya `blackbox_hasil.csv` (bukti per kasus), `blackbox_ringkasan.csv` (per kriteria), `blackbox_laporan.md`
+(tabel untuk Bab 4), dan `blackbox_hasil.json`. Nilai batas mengikuti `params` di `rules.json`.
+
+`tools/cek_lokasi_komentar.py` mengukur ketepatan letak komentar Word yang sebenarnya, dengan membaca dokumen berkomentar
+(`word/comments.xml` dan jangkar `commentRangeStart`) lalu membandingkannya dengan manifest dari `make_variants.py`.
+Metrik lokasi di `run_batch.py` hanya membandingkan `para_index` pada laporan JSON, bukan komentar yang menempel.
+
+```bash
+python tools/run_batch.py varian --simpan-berkomentar
+python tools/cek_lokasi_komentar.py varian
+```
+
+Hasil per cacat: tepat, dekat (<= `--toleransi` paragraf, bawaan 3), meleset, atau tidak ada komentar. Cacat tanpa
+paragraf target (header/footer, kertas, margin, jumlah halaman) dinilai terhadap kebijakan penempatan M6. Keluaran:
+`lokasi_komentar_detail.csv`, `lokasi_komentar_ringkasan.csv`, `komentar_lain.csv` (komentar palsu pada kontrol dan
+kriteria yang tidak disisipi cacat), dan `lokasi_komentar_laporan.md`.
+
 Kode varian mengikuti nomor kriteria (`K02a` = cacat jenis a pada K02). Katalog lengkap ada di docstring
 `tools/make_variants.py`. Ringkasnya:
 

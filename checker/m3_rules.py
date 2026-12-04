@@ -793,11 +793,11 @@ def _check_article_shape(pd, model, prm, res):
                 bad_line.append((idx, f"Spasi baris tetap {para.line_spacing} di tabel informasi artikel; seharusnya kelipatan {want}."))
             elif abs(para.line_spacing - want) > spec["line_spacing_tolerance"] + 1e-9:
                 bad_line.append((idx, f"Spasi baris {para.line_spacing} di tabel informasi artikel; seharusnya {want}."))
-    res.add_many(bad_font, "{text} paragraf lain di tabel informasi artikel juga salah jenis huruf.",
+    res.add_many(bad_font, "{n} paragraf lain di tabel informasi artikel juga salah jenis huruf.",
                  suggestion=f"Gunakan {spec['font']} pada seluruh isi tabel.", severity="warning")
-    res.add_many(bad_size, "{text} paragraf lain di tabel informasi artikel juga salah ukuran huruf.",
+    res.add_many(bad_size, "{n} paragraf lain di tabel informasi artikel juga salah ukuran huruf.",
                  suggestion=f"Gunakan ukuran {spec['size_pt']} pt.", severity="warning")
-    res.add_many(bad_line, "{text} paragraf lain di tabel informasi artikel juga salah spasi baris.",
+    res.add_many(bad_line, "{n} paragraf lain di tabel informasi artikel juga salah spasi baris.",
                  suggestion=f"Paragraph > Line spacing: Multiple {spec['line_spacing']}.", severity="warning")
 
 
