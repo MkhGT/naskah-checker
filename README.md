@@ -129,6 +129,7 @@ Selain bentuk tabel (`params.table`), K10 memeriksa abstrak, kata kunci, dan pen
 - Abstrak, kata kunci, "Informasi Artikel", dan "Penulis Korespondensi" yang berada di luar tabel tetap diberi
   temuan sendiri dengan lokasi paragraf, di samping temuan tabel tidak ditemukan.
 - Penulis korespondensi ditulis per baris: label, lalu nama, afiliasi/instansi, dan email (`corresponding.lines`).
+  Bila isinya tidak perlu diperiksa tetapi barisnya tetap wajib ada, set `corresponding.check_content` ke `false`: email, format per baris, dan teks bawaan template tidak diperiksa, sedangkan keberadaan label, letak di dalam tabel, dan bentuk baris 4 (digabung dua kolom) tetap diperiksa.
 - K15: isi tabel di luar kotak identitas diperiksa lewat `table_content` (font, ukuran, perataan, `header_bold` untuk baris pertama).
 - K13: `blank_space` memeriksa spasi ganda di dalam paragraf dan baris kosong (Enter) di antara paragraf. Baris kosong
   yang memuat jeda halaman, akhir section, atau tepat setelah tabel diabaikan. Komentar baris kosong dipasang pada

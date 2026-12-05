@@ -54,7 +54,7 @@ CODE_CHARS = set("_=\\`{}<>$#@")        # karakter yang menandai identifier/kode
 # kata fungsi Indonesia (tanpa 'di'/'ke'/'ini' yang rawan bentrok): kalimat yang memuatnya bukan kalimat Inggris utuh
 ID_FUNC = frozenset({"dan", "yang", "untuk", "dengan", "pada", "dari", "dalam", "sebagai", "atau", "oleh", "tidak",
                      "dapat", "akan", "adalah", "secara", "karena", "juga", "serta", "bahwa", "telah", "sudah",
-                     "tersebut", "antara", "terhadap", "melalui", "sehingga", "namun", "yaitu", "dalam"})
+                     "tersebut", "antara", "terhadap", "melalui", "sehingga", "namun", "yaitu"})
 
 
 def looks_like_abbreviation(word):

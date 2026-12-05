@@ -678,14 +678,15 @@ def check_authors(pd, prm, res, opt):
 def _part_corresponding(pd, prm, res, opt):
     """Penulis korespondensi: ada, memuat email, ditulis per baris, dan berada di tabel informasi artikel."""
     corresponding = pd.corresponding
+    check_content = prm.get("check_content", True)     # False: baris wajib ada, tetapi isinya tidak diperiksa
     if prm["require"]:
         if corresponding is None:
             res.add("Penulis korespondensi tidak dicantumkan.", para=_article_anchor(pd, "corresponding"),
                     suggestion="Isi baris 'Penulis Korespondensi' (nama, afiliasi, email) pada tabel informasi artikel.")
-        elif not corresponding["email"]:
+        elif check_content and not corresponding["email"]:
             res.add("Penulis korespondensi belum mencantumkan alamat email.", para=corresponding["idx"],
                     suggestion="Tambahkan 'Email: nama@institusi.ac.id'.")
-    if corresponding is not None and prm.get("lines"):
+    if check_content and corresponding is not None and prm.get("lines"):
         _check_corresponding_lines(corresponding, res)
     _identity_in_table(pd, res, prm.get("identity_in_table", []))
     if prm.get("require_article_info") and not pd.identity.get("informasi"):
@@ -699,7 +700,7 @@ def _part_corresponding(pd, prm, res, opt):
         for entry in found[:3]:
             res.add(f"{entry['label']} berada di tabel yang berbeda dari tabel informasi artikel; template memakai satu "
                     "tabel identitas.", para=entry["idx"], severity="warning", suggestion=IDENTITY_TABLE_HINT)
-    blob = [(corresponding["idx"], corresponding["text"])] if corresponding else []
+    blob = [(corresponding["idx"], corresponding["text"])] if corresponding and check_content else []
     for idx, text in blob:
         hits = [ph for ph in prm.get("placeholders", []) if ph.lower() in text.lower()]
         if hits:

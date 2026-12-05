@@ -406,6 +406,7 @@
         },
         "corresponding": {
           "require": true,
+          "check_content": false,
           "lines": true,
           "identity_in_table": [
             "informasi",
