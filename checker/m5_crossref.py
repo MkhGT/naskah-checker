@@ -197,7 +197,7 @@ def verify_reference(ref):
 
 
 def run(pd, res, enabled=True, workers=4):
-    """Verifikasi semua referensi; tambahkan temuan ke `res` (kriteria 14). Kembalikan tabel hasil."""
+    """Verifikasi semua referensi; tambahkan temuan ke `res` (kriteria K17). Kembalikan tabel hasil."""
     refs = pd.references[:MAX_REFS]
     if not enabled or not refs:
         return []
