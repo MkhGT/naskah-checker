@@ -406,7 +406,7 @@
         },
         "corresponding": {
           "require": true,
-          "check_content": false,
+          "check_content": true,
           "lines": true,
           "identity_in_table": [
             "informasi",
@@ -461,6 +461,11 @@
       "check": "headings",
       "severity": "warning",
       "params": {
+        "font": "Cambria",
+        "size_pt": 10.0,
+        "size_tolerance": 0.1,
+        "line_spacing": 1.15,
+        "line_spacing_tolerance": 0.05,
         "levels": {
           "1": {
             "bold": true,
@@ -492,7 +497,7 @@
           "referensi"
         ]
       },
-      "sumber": "Subjudul: nomor rata di 0 dan teks menjorok 0,25 in (indentasi left 0,25 in dengan hanging 0,25 in); H1 spasi sebelum/sesudah 6/6 pt, H2 6/3 pt, H3 6/2 pt; H1 tebal kapital, H2 tebal, H3 tidak tebal; bernomor"
+      "sumber": "Subjudul: nomor rata di 0 dan teks menjorok 0,25 in (indentasi left 0,25 in dengan hanging 0,25 in); H1 spasi sebelum/sesudah 6/6 pt, H2 6/3 pt, H3 6/2 pt; H1 tebal kapital, H2 tebal, H3 tidak tebal; bernomor; seluruh level Cambria 10 pt dengan spasi baris 1,15"
     },
     {
       "id": 13,

@@ -205,6 +205,29 @@ def set_title_format(size_pt=None, alignment=None, space_after_pt=None):
     return build
 
 
+def set_heading_size(points):
+    def build(ctx):
+        for heading in mv._all_heads(ctx):
+            for run in E.inline_runs(ctx.paras[heading.idx]):
+                run.font.size = Pt(points)
+    return build
+
+
+def set_heading_spacing(value):
+    def build(ctx):
+        for heading in mv._all_heads(ctx):
+            ctx.paras[heading.idx].paragraph_format.line_spacing = value
+    return build
+
+
+def set_heading_font(name):
+    def build(ctx):
+        for heading in mv._all_heads(ctx):
+            for run in E.inline_runs(ctx.paras[heading.idx]):
+                run.font.name = name
+    return build
+
+
 def set_author_sizes(author_pt=None, affiliation_pt=None):
     def build(ctx):
         targets = []
@@ -542,6 +565,14 @@ def define_cases():
                            ("K12c", "Subjudul level 3 tebal"), ("K12d", "Indentasi subjudul salah"),
                            ("K12e", "Spasi subjudul salah")):
         case(12, "EP-invalid", scenario, code, "detect", use_operator(code))
+
+    for points, expected in ((10, "pass"), (10.5, "detect"), (9.5, "detect"), (12, "detect")):
+        case(12, "BVA", "Ukuran huruf subjudul (nominal 10 pt)", f"{points:g} pt", expected, set_heading_size(points))
+    for value, expected in ((1.15, "pass"), (1.2, "pass"), (1.21, "detect"), (1.5, "detect")):
+        case(12, "BVA", "Spasi baris subjudul (nominal 1,15, toleransi 0,05)", f"{value:g}", expected,
+             set_heading_spacing(value))
+    case(12, "EP-valid", "Font subjudul Cambria", "Cambria", "pass", set_heading_font("Cambria"))
+    case(12, "EP-invalid", "Font subjudul Arial", "Arial", "detect", set_heading_font("Arial"))
 
     # K13 paragraf isi -------------------------------------------------------------------------------------------
     for points, expected in ((10, "pass"), (10.5, "detect"), (9.5, "detect")):

@@ -403,7 +403,23 @@ def check_headings(pd, prm, res, opt):
             res.add(f"Level heading melompat (Heading {prev} -> Heading {h.level}) pada '{h.text}'.",
                     para=h.idx, severity="info")
         prev = h.level
-        bad = []                                          # spasi paragraf dan indentasi (gantung) subjudul
+        bad = []                                          # font, ukuran, spasi, dan indentasi (gantung) subjudul
+        if prm.get("font"):
+            names = h.run_fonts or ([h.font] if h.font else [])      # font tema tidak terbaca: dilewati
+            wrong_fonts = [name for name in names if name.lower() != prm["font"].lower()]
+            if wrong_fonts:
+                bad.append(f"font {', '.join(wrong_fonts)} (seharusnya {prm['font']})")
+        if prm.get("size_pt"):
+            wrong_sizes = _wrong_sizes(h, prm["size_pt"], prm.get("size_tolerance", 0.1))
+            if wrong_sizes:
+                bad.append(f"ukuran huruf {', '.join(f'{size:g}' for size in wrong_sizes)} pt "
+                           f"(seharusnya {prm['size_pt']:g} pt)")
+        if prm.get("line_spacing"):
+            want_line = prm["line_spacing"]
+            if isinstance(h.line_spacing, str):
+                bad.append(f"spasi baris tetap {h.line_spacing} (seharusnya kelipatan {want_line})")
+            elif abs(h.line_spacing - want_line) > prm.get("line_spacing_tolerance", 0.05) + 1e-9:
+                bad.append(f"spasi baris {h.line_spacing} (seharusnya {want_line})")
         tol = prm.get("spacing_tolerance_pt", 0.5)
         for key_, label in (("space_before_pt", "sebelum"), ("space_after_pt", "sesudah")):
             want = rule.get(key_)
@@ -420,9 +436,9 @@ def check_headings(pd, prm, res, opt):
                            f'gantung {ind["hanging_in"]:.2f}", nomor rata di 0)')
         if bad:
             fmt_items.append((h.idx, f"Heading {h.level} '{h.text[:40]}': " + "; ".join(bad) + "."))
-    res.add_many(fmt_items, "{n} subjudul lain juga salah spasi/indentasi.",
-                 suggestion="Terapkan style Heading 1/2/3 dari template (spasi 6/6, 6/3, 6/2 pt; nomor rata di 0, "
-                            "teks menjorok 0,25 in dengan gantung 0,25 in).")
+    res.add_many(fmt_items, "{n} subjudul lain juga salah format huruf, spasi, atau indentasi.",
+                 suggestion="Terapkan style Heading 1/2/3 dari template (Cambria 10 pt, spasi baris 1,15; spasi "
+                            "6/6, 6/3, 6/2 pt; nomor rata di 0, teks menjorok 0,25 in dengan gantung 0,25 in).")
 
 
 def check_intro_paragraphs(pd, prm, res, opt):
@@ -614,6 +630,22 @@ def check_page_count(pd, prm, res, opt):
         res.add("Jumlah halaman hanya estimasi (metadata tidak tersedia).", severity="info", comment=False)
 
 
+def _wrong_sizes(info, want, tolerance):
+    """Ukuran huruf yang menyimpang pada seluruh run paragraf (bukan hanya run terpanjang)."""
+    sizes = info.run_sizes or [info.size_pt]
+    return [size for size in sizes if not _close(size, want, tolerance)]
+
+
+def _wrong_fonts(info, want):
+    """Nama font yang menyimpang pada seluruh run paragraf; font yang tidak terbaca dianggap menyimpang."""
+    names = info.run_fonts or [info.font or ""]
+    return [name for name in names if name.lower() != want.lower()]
+
+
+def _sizes_text(info):
+    return ", ".join(f"{size:g}" for size in (info.run_sizes or [info.size_pt]))
+
+
 def check_authors(pd, prm, res, opt):
     """Baris penulis dan afiliasi: ukuran, perataan, spasi, dan kecocokan penanda angka."""
     tol = prm["size_tolerance"]
@@ -624,11 +656,13 @@ def check_authors(pd, prm, res, opt):
         res.add("Baris nama penulis tidak ditemukan di bawah judul.", para=pd.title.idx if pd.title else None,
                 suggestion="Tulis nama penulis (rata tengah, 10 pt) tepat di bawah judul.")
     else:
-        if (a.font or "").lower() != prm["font"].lower():
-            res.add(f"Font nama penulis '{a.font}'; seharusnya {prm['font']}.", para=a.idx, severity="warning")
-        if not _close(a.size_pt, prm["author_size_pt"], tol):
-            res.add(f"Ukuran huruf nama penulis {a.size_pt} pt; seharusnya {prm['author_size_pt']} pt.",
+        wrong_fonts = _wrong_fonts(a, prm["font"])
+        if wrong_fonts:
+            res.add(f"Font nama penulis '{', '.join(wrong_fonts) or 'tidak terbaca'}'; seharusnya {prm['font']}.",
                     para=a.idx, severity="warning")
+        if _wrong_sizes(a, prm["author_size_pt"], tol):
+            res.add(f"Ukuran huruf nama penulis {_sizes_text(a)} pt; seharusnya {prm['author_size_pt']} pt "
+                    f"(periksa setiap nama penulis).", para=a.idx, severity="warning")
         if a.alignment != prm["alignment"]:
             res.add("Baris nama penulis harus rata tengah.", para=a.idx, severity="warning")
         if not _close(a.space_after_pt, prm["space_after_pt"], prm["space_tolerance_pt"]):
@@ -638,13 +672,15 @@ def check_authors(pd, prm, res, opt):
         res.add("Afiliasi penulis tidak ditemukan di bawah nama penulis.", para=a.idx if a else None,
                 suggestion="Tulis afiliasi (program studi, institusi) rata tengah 9 pt dengan penanda angka.")
     for f in pd.affiliations:
-        if not _close(f.size_pt, prm["affiliation_size_pt"], tol):
-            res.add(f"Ukuran huruf afiliasi {f.size_pt} pt; seharusnya {prm['affiliation_size_pt']} pt.",
+        if _wrong_sizes(f, prm["affiliation_size_pt"], tol):
+            res.add(f"Ukuran huruf afiliasi {_sizes_text(f)} pt; seharusnya {prm['affiliation_size_pt']} pt.",
                     para=f.idx, severity="warning")
         if f.alignment != prm["alignment"]:
             res.add("Afiliasi harus rata tengah.", para=f.idx, severity="warning")
-        if (f.font or "").lower() != prm["font"].lower():
-            res.add(f"Font afiliasi '{f.font}'; seharusnya {prm['font']}.", para=f.idx, severity="warning")
+        wrong_fonts = _wrong_fonts(f, prm["font"])
+        if wrong_fonts:
+            res.add(f"Font afiliasi '{', '.join(wrong_fonts) or 'tidak terbaca'}'; seharusnya {prm['font']}.",
+                    para=f.idx, severity="warning")
         if not _close(f.space_after_pt, prm["space_after_pt"], prm["space_tolerance_pt"]):
             res.add(f"Spasi sesudah afiliasi {f.space_after_pt} pt; seharusnya {prm['space_after_pt']} pt.",
                     para=f.idx, severity="warning")

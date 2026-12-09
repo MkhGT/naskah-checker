@@ -10,7 +10,7 @@ def _close(a, b, tol):
 
 
 def run(pd, crit, options=None):
-    """Kembalikan CriterionResult kriteria 14 (M5 menambahkan temuan Crossref kemudian)."""
+    """Kembalikan CriterionResult (M5 menambahkan temuan Crossref kemudian)."""
     prm = crit["params"]
     res = CriterionResult(crit["id"], crit["kode"], crit["nama"], "M4", crit["severity"],
                           group=crit.get("kelompok", ""), check=crit["check"])

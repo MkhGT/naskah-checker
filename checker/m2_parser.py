@@ -69,6 +69,8 @@ class ParaInfo:
     words: int = 0
     raw_text: str = ""                   # teks asli gabungan run (offset sama dengan italic_ranges)
     italic_ranges: list = field(default_factory=list)   # [(mulai, akhir)] karakter bercetak miring
+    run_sizes: list = field(default_factory=list)       # ukuran (pt) semua run bertulisan, tanpa run superskrip
+    run_fonts: list = field(default_factory=list)       # nama font semua run bertulisan yang terbaca
 
 
 @dataclass
@@ -161,6 +163,22 @@ def _chain(style):
 def _main_run(par):
     runs = [r for r in par.runs if r.text.strip()]
     return max(runs, key=lambda r: len(r.text)) if runs else None
+
+
+def _run_formats(par, default_size):
+    """Ukuran dan font semua run bertulisan pada paragraf (run superskrip dilewati). `size_pt` dan `font` pada
+    ParaInfo hanya mewakili run terpanjang, sehingga satu run yang berbeda (mis. satu nama penulis) tidak terbaca;
+    daftar ini dipakai untuk mendeteksinya."""
+    sizes, fonts = set(), set()
+    for run in par.runs:
+        if not run.text.strip() or run.font.superscript:
+            continue
+        size = _font(par, "size", run)
+        sizes.add(round(size.pt, 1) if size is not None else default_size)
+        name = _font(par, "name", run)
+        if name:
+            fonts.add(name)
+    return sorted(sizes), sorted(fonts)
 
 
 def _font(par, attr, run=None):
@@ -565,6 +583,8 @@ def parse(path):
             info.table_row = len(tr[0].xpath("preceding-sibling::w:tr")) if tr else None
         if ti is None and text:
             info.raw_text, info.italic_ranges = _text_and_italics(p)
+        if ti is None and text and len(text) <= 300:        # baris pendek: penulis, afiliasi, heading
+            info.run_sizes, info.run_fonts = _run_formats(p, default_size)
         if ti is not None:
             r = table_ranges.setdefault(ti, [idx, idx])
             r[1] = idx

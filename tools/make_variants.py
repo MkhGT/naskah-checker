@@ -49,7 +49,7 @@ memasukkannya). Ringkasan katalog:
          u sel abstrak tidak digabung  v baris 4 tidak digabung  w label Riwayat Artikel diganti
          x label baris 1 tidak tebal  y spasi baris isi tabel 1,5  z font label tabel Arial
     K11  struktur: a Metodologi dihapus, b Hasil-Kesimpulan tertukar, c Tinjauan Pustaka ditambah
-    K12  subjudul: a H1 tidak kapital, b H2 tidak tebal, c H3 tebal, d indentasi, e spasi
+    K12  subjudul: a H1 tidak kapital, b H2 tidak tebal, c H3 tebal, d indentasi, e spasi, f font Arial, g ukuran 12 pt, h spasi baris 1,5
     K13  paragraf isi: a font, b ukuran, c spasi baris, d tanpa indentasi, e rata kiri, f istilah asing tidak miring,
          g istilah majemuk sebagian miring, h spasi ganda, i baris kosong (Enter)
     K14  Pendahuluan: a 2 paragraf, b 8 paragraf
@@ -610,6 +610,32 @@ def k12e(c):
         c.mark(par)
         par.paragraph_format.space_before = Pt(0)
         par.paragraph_format.space_after = Pt(12)
+
+
+@op("K12f", 12, "font semua subjudul Arial (seharusnya Cambria)", kind="ext")
+def k12f(ctx):
+    for heading in _all_heads(ctx):
+        paragraph = ctx.paras[heading.idx]
+        ctx.mark(paragraph)
+        for run in E.inline_runs(paragraph):
+            run.font.name = "Arial"
+
+
+@op("K12g", 12, "ukuran huruf semua subjudul 12 pt (seharusnya 10 pt)", kind="ext")
+def k12g(ctx):
+    for heading in _all_heads(ctx):
+        paragraph = ctx.paras[heading.idx]
+        ctx.mark(paragraph)
+        for run in E.inline_runs(paragraph):
+            run.font.size = Pt(12)
+
+
+@op("K12h", 12, "spasi baris semua subjudul 1,5 (seharusnya 1,15)", kind="ext")
+def k12h(ctx):
+    for heading in _all_heads(ctx):
+        paragraph = ctx.paras[heading.idx]
+        ctx.mark(paragraph)
+        paragraph.paragraph_format.line_spacing = 1.5
 
 
 # ---- K14 paragraf Pendahuluan --------------------------------------------------------------------
